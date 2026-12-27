@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}登录 · {{ blog_name }}{% endblock %}
+{% block main %}
+<div class="shell auth-page">
+  <section class="auth-card" aria-labelledby="login-title">
+    <h1 id="login-title">登录</h1>
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+    {% if ready %}
+      <form method="post" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>账号<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" value="{{ username|default('') }}" required></label>
+        <label>密码<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="button" type="submit">登录</button>
+      </form>
+      {% if insecure %}<p class="auth-transport">当前通过 HTTP 登录，账号与密码不会加密传输。</p>{% endif %}
+    {% else %}
+      <div class="auth-unavailable">
+        <p>账号尚未设置</p>
+        <details>
+          <summary>如何设置</summary>
+          <p>在手机 App 的「博客 → 管理后台」中，选择「设置或重置管理员密码」。</p>
+        </details>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

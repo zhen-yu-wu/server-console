@@ -1,0 +1,6 @@
+<form class="delete-post-form" method="post" action="{{ url_for('delete_article', post_id=post.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="button" class="delete-post-trigger" data-delete-title="{{ post.title }}" aria-label="删除 {{ post.title }}" title="删除文章">
+    <span class="delete-post-icon" aria-hidden="true"></span><span class="delete-post-text">删除</span>
+  </button>
+</form>

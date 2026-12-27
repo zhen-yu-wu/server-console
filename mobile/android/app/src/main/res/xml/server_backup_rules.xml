@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="blog_admin_credentials.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:blog_admin_credentials.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage:blog_admin_credentials.xml" />
+    <exclude domain="sharedpref" path="server_ssh_passwords.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:server_ssh_passwords.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage:server_ssh_passwords.xml" />
+</full-backup-content>

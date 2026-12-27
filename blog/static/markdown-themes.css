@@ -1,0 +1,102 @@
+/* Original, scoped styles inspired by github-markdown-css (MIT),
+   blinkfox/typora-vue-theme (Apache-2.0), and johno/pixyll (MIT).
+   https://github.com/sindresorhus/github-markdown-css
+   https://github.com/blinkfox/typora-vue-theme
+   https://github.com/johno/pixyll */
+.prose[data-markdown-theme] {
+  --md-ink: #24292f;
+  --md-heading: #24292f;
+  --md-link: #0969da;
+  --md-line: #d0d7de;
+  --md-muted: #57606a;
+  --md-code: #f6f8fa;
+  --md-quote: transparent;
+  --md-bg: #ffffff;
+  color: var(--md-ink);
+  background: var(--md-bg);
+  font-size: 16px;
+  line-height: 1.65;
+  font-family: var(--sans);
+}
+.prose[data-markdown-theme] > * + * { margin-block-start: 1em; }
+.prose[data-markdown-theme] :is(h1,h2,h3,h4,h5,h6) { color: var(--md-heading); font-weight: 650; line-height: 1.35; }
+.prose[data-markdown-theme] h1 { font-size: 1.8em; }
+.prose[data-markdown-theme] h2 { font-size: 1.45em; }
+.prose[data-markdown-theme] h3 { font-size: 1.22em; }
+.prose[data-markdown-theme] h4 { font-size: 1.08em; }
+.prose[data-markdown-theme] :is(h5,h6) { font-size: 1em; }
+.prose[data-markdown-theme] > :is(h1,h2) { border-bottom: 1px solid var(--md-line); padding-bottom: .28em; }
+.prose[data-markdown-theme] > :not(:first-child):is(h1,h2,h3,h4,h5,h6) { margin-block-start: 1.65em; }
+.prose[data-markdown-theme] :is(a) { color: var(--md-link); }
+.prose[data-markdown-theme] blockquote {
+  border-inline-start: 3px solid var(--md-line);
+  background: var(--md-quote);
+  color: var(--md-muted);
+}
+.prose[data-markdown-theme] code { color: var(--md-ink); background: var(--md-code); }
+.prose[data-markdown-theme] pre { color: var(--md-ink); background: var(--md-code); border-radius: 7px; }
+.prose[data-markdown-theme] hr { border-color: var(--md-line); }
+.prose[data-markdown-theme] table {
+  display: block; width: max-content; max-width: 100%; overflow-x: auto;
+  border-collapse: collapse; font-size: .92em;
+}
+.prose[data-markdown-theme] :is(th,td) { padding: .5em .8em; border: 1px solid var(--md-line); }
+.prose[data-markdown-theme] th { background: var(--md-code); text-align: left; }
+.prose[data-markdown-theme] tr:nth-child(even) { background: var(--md-code); }
+.prose[data-markdown-theme="vue"] {
+  --md-link: #16784f;
+  --md-line: #cbded3;
+  --md-ink: #283b34;
+  --md-heading: #185e45;
+  --md-muted: #53665e;
+  --md-code: #f1f6f3;
+  --md-quote: #edf7f0;
+  line-height: 1.78;
+}
+.prose[data-markdown-theme="vue"] blockquote { border-inline-start-color: #42b983; }
+.prose[data-markdown-theme="vue"] h1 { font-size: 1.85em; }
+.prose[data-markdown-theme="vue"] h2 { font-size: 1.5em; }
+.prose[data-markdown-theme="vue"] pre { border: 1px solid var(--md-line); }
+.prose[data-markdown-theme="pixyll"] {
+  --md-ink: #352f29;
+  --md-heading: #302a25;
+  --md-link: #83562d;
+  --md-line: #d9cbb9;
+  --md-muted: #786456;
+  --md-code: #f3ece0;
+  --md-quote: transparent;
+  --md-bg: #fcf9f2;
+  font-family: Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif;
+  font-size: 17px;
+  line-height: 1.95;
+}
+.prose[data-markdown-theme="pixyll"] :is(h1,h2,h3,h4,h5,h6) {
+  font-family: var(--sans);
+  font-weight: 750;
+  border: 0;
+  padding-bottom: 0;
+}
+.prose[data-markdown-theme="pixyll"] h1 { font-size: 1.95em; }
+.prose[data-markdown-theme="pixyll"] > * + * { margin-block-start: 1.15em; }
+.prose[data-markdown-theme="pixyll"] blockquote { font-style: italic; border-inline-start-width: 2px; }
+.reading[data-article-theme="vue"] .article-header h1 { color: #185e45; }
+.reader-theme:has(.reading[data-article-theme="pixyll"]) { background: #fcf9f2; }
+.reading[data-article-theme="pixyll"] .article-header h1 { font-size: clamp(2rem,4vw,2.7rem); color: #302a25; }
+.reader-theme:has(.reading[data-article-theme="pixyll"]) .reader-article-header { background: rgba(252,249,242,.92); }
+.prose[data-markdown-theme="pixyll"].preview-body { padding: 14px; border-radius: 7px; }
+
+.editor-markdown-theme { padding: 0; border: 0; margin: 0; min-width: 0; }
+.editor-markdown-theme legend { font-weight: 600; font-size: .84rem; margin-bottom: 5px; }
+.markdown-theme-options { display: flex; flex-wrap: wrap; gap: 5px; }
+.editor-form .markdown-theme-option {
+  position: relative; display: inline-flex; gap: 6px; align-items: center;
+  font-size: .82rem; padding: 6px 9px; border-radius: 7px;
+  color: var(--muted); border: 1px solid var(--line); cursor: pointer;
+}
+.markdown-theme-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.markdown-theme-option:has(input:checked) { color: var(--ink); background: var(--tint); border-color: #bbb; }
+.markdown-theme-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.markdown-theme-swatch { display: inline-grid; place-items: center; width: 23px; height: 22px; background: #f6f8fa; border-radius: 4px; font-size: .77rem; color: #24292f; font-weight: 700; }
+.theme-swatch-vue { background: #edf7f0; color: #185e45; }
+.theme-swatch-pixyll { background: #f3ece0; color: #83562d; font-family: Georgia, serif; }
+@media (max-width: 480px) { .editor-markdown-theme { margin-block: 10px 4px; } .prose[data-markdown-theme="pixyll"] { font-size: 16px; } }

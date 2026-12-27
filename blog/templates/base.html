@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ blog_name }}{% endblock %}</title>
+  <meta name="description" content="{% block description %}{{ blog_description }}{% endblock %}">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% if request.endpoint in ('article', 'editor') %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='markdown-themes.css') }}">
+  {% endif %}
+</head>
+<body{% if request.endpoint in ('login', 'dashboard', 'site_settings', 'editor') %} class="admin-theme"{% elif request.endpoint in ('home', 'article') %} class="reader-theme"{% endif %}>
+  <header class="site-header{% if request.endpoint == 'article' %} reader-article-header{% endif %}">
+    <div class="shell header-inner">
+      {% if request.endpoint == 'home' %}
+        <h1 class="brand"><a href="{{ url_for('home') }}">文章</a></h1>
+      {% elif request.endpoint == 'article' %}
+        <a class="reader-icon-link" href="{{ url_for('home', _anchor='articles') }}" aria-label="返回文章列表" title="返回文章列表"><span class="reader-back-icon" aria-hidden="true"></span></a>
+      {% else %}
+        <a class="brand" href="{{ url_for('home') }}">{{ blog_name }}</a>
+      {% endif %}
+      <nav class="site-nav" aria-label="主导航">
+        {% if request.endpoint in ('login', 'dashboard', 'site_settings', 'editor') %}
+          <a class="nav-admin" href="{{ url_for('home') }}">返回博客 <span aria-hidden="true">↗</span></a>
+        {% else %}
+          {% if request.endpoint == 'article' %}
+            <button type="button" class="reader-icon-link toc-toggle" id="toc-toggle" aria-label="文章目录" title="文章目录" aria-expanded="false" aria-controls="article-toc" hidden><span class="reader-toc-icon" aria-hidden="true"></span></button>
+            {% if web_admin_signed_in and post is defined %}
+              <a class="reader-icon-link" href="{{ url_for('editor', post_id=post.id) }}" aria-label="编辑文章" title="编辑文章"><span class="reader-edit-icon" aria-hidden="true"></span></a>
+            {% endif %}
+          {% endif %}
+          {% if web_admin_signed_in %}
+            <a class="nav-admin reader-login reader-account" href="{{ url_for('dashboard') }}" aria-label="管理后台" title="管理后台"><span class="login-icon" aria-hidden="true"></span>管理</a>
+          {% elif web_admin_available %}
+            <a class="nav-admin reader-login" href="{{ url_for('login') }}"><span class="login-icon" aria-hidden="true"></span>登录</a>
+          {% endif %}
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    {% if request.endpoint in ('dashboard', 'site_settings') %}
+      <div class="shell manage-layout">
+        {% include "admin_nav.html" %}
+        <div class="manage-content">
+    {% endif %}
+    {% block main %}{% endblock %}
+    {% if request.endpoint in ('dashboard', 'site_settings') %}
+        </div>
+      </div>
+    {% endif %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

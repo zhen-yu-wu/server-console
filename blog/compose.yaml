@@ -1,0 +1,36 @@
+services:
+  blog:
+    build: .
+    restart: unless-stopped
+    environment:
+      BLOG_HTTPS: "1"
+      BLOG_PROXY_CLIENT_HEADER: "1"
+      BLOG_NAME: "${BLOG_NAME:-博客}"
+      BLOG_DESCRIPTION: "${BLOG_DESCRIPTION:-个人文章与随笔。}"
+    volumes:
+      - blog_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=4).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      blog:
+        condition: service_healthy
+    environment:
+      BLOG_DOMAIN: "${BLOG_DOMAIN:?请在 .env 中设置实际域名}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  blog_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,14 @@
+<aside class="manage-sidebar">
+<nav class="admin-tabs" aria-label="管理后台">
+  <a class="filter{% if request.endpoint == 'dashboard' %} active{% endif %}"
+     {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}
+     href="{{ url_for('dashboard') }}">文章管理</a>
+  <a class="filter{% if request.endpoint == 'site_settings' %} active{% endif %}"
+     {% if request.endpoint == 'site_settings' %}aria-current="page"{% endif %}
+     href="{{ url_for('site_settings') }}">站点设置</a>
+</nav>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="manage-logout" type="submit">退出登录</button>
+  </form>
+</aside>

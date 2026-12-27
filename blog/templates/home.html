@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}文章{% endblock %}
+{% block main %}
+  <section class="shell archive" id="articles" aria-label="文章列表">
+    {% if category %}
+      <div class="archive-filter">
+        <h2>{{ category }}</h2>
+        <a class="text-link" href="{{ url_for('home') }}">全部文章</a>
+      </div>
+    {% endif %}
+    {% if posts %}
+      <div class="post-list">
+        {% for post in posts %}
+          <article class="post-row">
+            <div class="post-details">
+              <h2><a href="{{ url_for('article', post_id=post.id) }}">{{ post.title }}</a></h2>
+              {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
+              <div class="post-meta">
+                <a class="tag" data-tone="{{ post.category|category_tone }}" href="{{ url_for('home', category=post.category, _anchor='articles') }}">{{ post.category }}</a>
+                {% include "privacy_badge.html" %}
+                <time class="tag tag-date" datetime="{{ post.published_at|date|replace('.', '-') }}">{{ post.published_at|date }}</time>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="empty">{{ '这个分类暂时没有文章。' if category else '还没有发布文章。' }}</p>
+    {% endif %}
+    {% if pages > 1 %}
+      <nav class="pagination" aria-label="文章分页">
+        <div class="page-control">
+          {% if page > 1 %}
+            <a class="page-arrow" href="{{ url_for('home', category=category, page=page-1, _anchor='articles') }}" rel="prev" aria-label="上一页" title="上一页"><span aria-hidden="true">←</span></a>
+          {% else %}
+            <span class="page-arrow page-arrow-disabled" aria-hidden="true">←</span>
+          {% endif %}
+          <span class="page-position" aria-current="page" title="第 {{ page }} 页，共 {{ pages }} 页">{{ page }} <span>/</span> {{ pages }}</span>
+          {% if page < pages %}
+            <a class="page-arrow" href="{{ url_for('home', category=category, page=page+1, _anchor='articles') }}" rel="next" aria-label="下一页" title="下一页"><span aria-hidden="true">→</span></a>
+          {% else %}
+            <span class="page-arrow page-arrow-disabled" aria-hidden="true">→</span>
+          {% endif %}
+        </div>
+      </nav>
+    {% endif %}
+  </section>
+{% endblock %}

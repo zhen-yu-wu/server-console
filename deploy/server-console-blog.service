@@ -1,0 +1,13 @@
+[Unit]
+Description=Personal blog for Server Console
+
+[Service]
+ExecStart=/bin/sh "%h/.personal-blog-native/operations/scripts/launch-blog.sh"
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

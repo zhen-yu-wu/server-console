@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {{ blog_name }}{% endblock %}
+{% block main %}
+<div class="shell auth-page">
+  <section class="panel auth-card">
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <a class="button" href="{{ url_for('home') }}">回到首页</a>
+  </section>
+</div>
+{% endblock %}

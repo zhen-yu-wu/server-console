@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑文章' if post else '写文章' }} · {{ blog_name }}{% endblock %}
+{% block main %}
+<div class="shell editor-page">
+  <nav class="editor-nav" aria-label="文章导航">
+    <a class="text-link" href="{{ url_for('dashboard') }}"><span aria-hidden="true">←</span> 返回文章管理</a>
+    {% if post and post.published_at %}<a class="text-link" href="{{ url_for('article', post_id=post.id) }}">查看已发布文章 <span aria-hidden="true">↗</span></a>{% endif %}
+  </nav>
+  <header class="admin-heading">
+    <h1>{{ '编辑文章' if post else '写文章' }}</h1>
+    {% if post %}
+      <div class="editor-delete">{% include "delete_post_button.html" %}</div>
+    {% endif %}
+  </header>
+  {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="form panel editor-form" data-editor data-preview-url="{{ url_for('preview') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="actions editor-actions">
+      <button class="button" type="submit" name="action" value="publish">{{ '更新文章' if post and post.published_at else '发布文章' }}</button>
+      <button class="button secondary" type="submit" name="action" value="draft"{% if post and post.published_at %} data-confirm-withdraw{% endif %}>{{ '转为草稿' if post and post.published_at else '保存草稿' }}</button>
+    </div>
+    <div class="editor-article-details">
+      <label for="article-title">标题</label>
+      <input id="article-title" name="title" value="{{ values['title']|default('') }}" placeholder="输入文章标题" maxlength="120" required>
+      <div class="editor-options">
+        {% set visibility = values.visibility|default('public') %}
+        <fieldset class="editor-visibility">
+          <legend>可见范围</legend>
+          <label><input type="radio" name="visibility" value="public"{% if visibility != 'private' %} checked{% endif %}> 公开</label>
+          <label><input type="radio" name="visibility" value="private"{% if visibility == 'private' %} checked{% endif %}> <span class="lock-icon" aria-hidden="true"></span> 私密</label>
+        </fieldset>
+        {% set selected_theme = values.markdown_theme|default(post.markdown_theme if post else 'github') %}
+        <fieldset class="editor-markdown-theme">
+          <legend>Markdown 主题</legend>
+          <div class="markdown-theme-options">
+            {% for value, label in markdown_themes.items() %}
+              <label class="markdown-theme-option">
+                <input type="radio" name="markdown_theme" value="{{ value }}"{% if selected_theme == value %} checked{% endif %}>
+                <span class="markdown-theme-swatch theme-swatch-{{ value }}" aria-hidden="true">Aa</span>
+                <span>{{ label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <details class="editor-metadata"{% if error %} open{% endif %}>
+          <summary>分类与摘要</summary>
+          <div class="editor-metadata-fields">
+            <label>分类<input name="category" value="{{ values['category']|default('') }}" maxlength="30" placeholder="随笔"></label>
+            <label>摘要 <small>选填，显示在文章列表</small>
+              <textarea name="summary" rows="2" maxlength="240">{{ values['summary']|default('') }}</textarea>
+            </label>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="editor-tabs" role="group" aria-label="正文视图">
+      <button class="editor-tab" type="button" data-mode="write" aria-pressed="true" aria-controls="editor-source">正文</button>
+      <button class="editor-tab" type="button" data-mode="preview" aria-pressed="false" aria-controls="editor-preview">预览</button>
+    </div>
+    <div class="editor-workspace">
+      <section id="editor-source" class="editor-source">
+        <div class="editor-pane-heading">
+          <label for="article-body">正文</label>
+          <small id="editor-format">Markdown</small>
+          <div class="editor-jumps">
+            <button type="button" data-jump="start" data-pane="source" aria-label="跳到正文开头">↑ 开头</button>
+            <button type="button" data-jump="end" data-pane="source" aria-label="跳到正文末尾">↓ 末尾</button>
+          </div>
+        </div>
+        <textarea id="article-body" class="body-input" name="body" rows="12" maxlength="100000" aria-describedby="editor-format" placeholder="开始写正文…">{{ values['body']|default('') }}</textarea>
+      </section>
+      <section id="editor-preview" class="editor-preview" aria-labelledby="editor-preview-title">
+        <div class="editor-pane-heading">
+          <h2 id="editor-preview-title">预览</h2>
+          <div class="editor-jumps">
+            <button type="button" data-jump="start" data-pane="preview" aria-label="跳到预览开头">↑ 开头</button>
+            <button type="button" data-jump="end" data-pane="preview" aria-label="跳到预览末尾">↓ 末尾</button>
+          </div>
+        </div>
+        <div class="editor-rendered" tabindex="0" role="region" aria-label="Markdown 预览">
+          <div class="prose preview-body" data-preview data-markdown-theme="{{ selected_theme }}"></div>
+          <p class="preview-message" data-preview-message role="status">输入正文后显示预览。</p>
+        </div>
+      </section>
+    </div>
+  </form>
+</div>
+{% if post %}{% include "delete_post_dialog.html" %}{% endif %}
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='editor.js') }}" defer></script>
+  {% if post %}<script src="{{ url_for('static', filename='manage-delete.js') }}" defer></script>{% endif %}
+{% endblock %}

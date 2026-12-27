@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} · {{ blog_name }}{% endblock %}
+{% block description %}{{ post.summary or blog_description }}{% endblock %}
+{% block main %}
+<article class="reading shell" data-article-theme="{{ post.markdown_theme }}">
+  <header class="article-header">
+    <h1>{{ post.title }}</h1>
+    <div class="article-meta">
+      <a class="tag" data-tone="{{ post.category|category_tone }}" href="{{ url_for('home', category=post.category, _anchor='articles') }}">{{ post.category }}</a>
+      {% include "privacy_badge.html" %}
+      <time class="tag tag-date" datetime="{{ post.published_at|date|replace('.', '-') }}">{{ post.published_at|date }}</time>
+    </div>
+    {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
+  </header>
+  <div class="prose" id="article-body" data-markdown-theme="{{ post.markdown_theme }}">{{ body }}</div>
+</article>
+<aside class="article-toc" id="article-toc" aria-label="文章目录" hidden>
+  <div class="toc-header">
+    <span>文章目录</span>
+    <button type="button" id="toc-close" aria-label="关闭目录" title="关闭目录">×</button>
+  </div>
+  <nav class="toc-links" id="toc-links" aria-label="章节"></nav>
+</aside>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='article.js') }}" defer></script>
+{% endblock %}
