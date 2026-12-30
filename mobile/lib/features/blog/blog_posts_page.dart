@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show compute, mapEquals;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ui/console_ui.dart';
 import 'blog_api.dart';
+import 'blog_scroll_page.dart';
 import 'blog_reading_cache.dart';
 import 'blog_markdown_theme.dart';
 
@@ -35,6 +39,10 @@ class BlogPostsPage extends StatefulWidget {
 
 class _BlogPostsPageState extends State<BlogPostsPage> {
   var _page = 1;
+  String _query = '';
+  final _search = TextEditingController();
+  bool _searching = false;
+
   late Future<_PostList> _feed;
 
   @override
@@ -46,6 +54,7 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
 
   @override
   void dispose() {
+    _search.dispose();
     widget.refresh.removeListener(_reload);
     super.dispose();
   }
@@ -59,9 +68,12 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
 
   Future<_PostList> _loadFeed(int page) async {
     try {
-      final result = await widget.api.feed(page: page);
+      final result = await widget.api.feed(page: page, query: _query);
       return (posts: result.posts, pages: result.pages, offline: false);
+    } on UnsupportedError {
+      rethrow;
     } catch (_) {
+      if (_query.isNotEmpty) throw StateError('搜索需要连接博客服务，请检查网络。');
       return _offlineFeed();
     }
   }
@@ -96,7 +108,69 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: _searching
+                    ? TextField(
+                        controller: _search,
+                        autofocus: true,
+                        maxLength: 100,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          counterText: '',
+                          hintText: '文章、分类或日期',
+                          prefixIcon: IconButton(
+                            icon: const Icon(Icons.search),
+                            onPressed: _submitSearch,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onSubmitted: (_) => _submitSearch(),
+                      )
+                    : Text(
+                        '文章',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+              ),
+            ),
+            IconButton(
+              tooltip: _searching ? '取消搜索' : '搜索文章',
+              icon: Icon(_searching ? Icons.close : Icons.search),
+              onPressed: () {
+                setState(() => _searching = !_searching);
+                if (!_searching) {
+                  _search.clear();
+                  if (_query.isNotEmpty) {
+                    _query = '';
+                    _show(1);
+                  }
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      Expanded(child: _list()),
+    ],
+  );
+
+  void _submitSearch() {
+    FocusScope.of(context).unfocus();
+    _query = _search.text.trim();
+    _show(1);
+  }
+
+  Widget _list() => FutureBuilder(
     future: _feed,
     builder: (context, result) {
       final retrying = result.connectionState != ConnectionState.done;
@@ -104,8 +178,17 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
       if (retrying && feed?.offline != true) {
         return const Center(child: CircularProgressIndicator());
       }
+      if (result.hasError) {
+        return Center(
+          child: Text(
+            result.error is UnsupportedError
+                ? '请先更新服务器上的博客服务以启用搜索。'
+                : '搜索需要连接博客服务，请检查网络。',
+          ),
+        );
+      }
       if (feed == null || (feed.offline && feed.posts.isEmpty)) {
-        return ConsolePage(
+        return BlogScrollPage(
           children: [
             _RequestNotice(
               message: '当前博客还没有可离线阅读的文章。',
@@ -115,8 +198,10 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
           ],
         );
       }
-      if (feed.posts.isEmpty) return const Center(child: Text('还没有发布的文章'));
-      return ConsolePage(
+      if (feed.posts.isEmpty) {
+        return Center(child: Text(_query.isEmpty ? '还没有发布的文章' : '没有匹配的文章'));
+      }
+      return BlogScrollPage(
         key: ValueKey(_page),
         children: [
           if (feed.offline) ...[
@@ -244,7 +329,7 @@ class _PostMetadata extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textStyle = Theme.of(context).textTheme.labelSmall;
-    final date = post.published;
+    final date = post.published.toUtc().add(const Duration(hours: 8));
     final fallback = post.category.runes.fold(
       0,
       (index, rune) => (index * 31 + rune) % _colors.length,
@@ -282,10 +367,22 @@ class _PostMetadata extends StatelessWidget {
             color: context.tone(const Color(0xFF805100)),
             semanticLabel: '私密文章',
           ),
-        if (date.millisecondsSinceEpoch != 0)
+        if (post.published.millisecondsSinceEpoch != 0)
           Text(
             '${date.year}.$month.$day',
             style: textStyle?.copyWith(color: context.muted),
+          ),
+        if (post.readingMinutes case final minutes?)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.schedule_outlined, size: 14, color: context.muted),
+              const SizedBox(width: 4),
+              Text(
+                '约 $minutes 分钟',
+                style: textStyle?.copyWith(color: context.muted),
+              ),
+            ],
           ),
       ],
     );
@@ -301,9 +398,11 @@ class BlogArticlePage extends StatefulWidget {
     required this.initiallyOffline,
     this.onEdit,
     this.markdownTheme = BlogMarkdownTheme.github,
-  }) : authenticated = false;
+  }) : loadImage = null,
+       authenticated = false;
 
   const BlogArticlePage.authenticated({
+    this.loadImage,
     super.key,
     required this.api,
     required this.post,
@@ -316,6 +415,7 @@ class BlogArticlePage extends StatefulWidget {
   final BlogApi api;
   final BlogPost post;
   final bool authenticated;
+  final Future<Uint8List> Function(String)? loadImage;
   final BlogMarkdownTheme markdownTheme;
   final BlogReadingCache? readingCache;
   final bool initiallyOffline;
@@ -326,41 +426,93 @@ class BlogArticlePage extends StatefulWidget {
 }
 
 class _ArticlePageState extends State<BlogArticlePage> {
-  late Future<_Article> _post = widget.authenticated
-      ? Future.value((post: widget.post, offline: false, removed: false))
-      : widget.initiallyOffline
-      ? _showCached(widget.post)
-      : _loadPost();
+  _Article? _article;
+  _ArticleDocument? _document;
+  bool _retrying = true;
+  int _request = 0;
+  int _anchor = 0;
+  final _center = GlobalKey();
 
-  Future<_Article> _showCached(BlogPost post) async {
-    await widget.readingCache?.remember(widget.api.home, post);
-    return (post: post, offline: true, removed: false);
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
   }
 
-  Future<_Article> _loadPost() async {
+  Future<void> _showPost(
+    BlogPost post,
+    int request, {
+    bool offline = false,
+  }) async {
+    final existing = _document;
+    final document = existing?.source == post.html
+        ? existing!
+        : (post.html.length > 4096
+              ? await compute(_parseArticle, post.html)
+              : _parseArticle(post.html));
+    if (!mounted || request != _request) return;
+    setState(() {
+      if (existing != document) _anchor = 0;
+      _document = document;
+      _article = (post: post, offline: offline, removed: false);
+      _retrying = false;
+    });
+  }
+
+  Future<void> _load({bool retry = false}) async {
+    final request = ++_request;
+    final cache = widget.readingCache;
     final home = widget.api.home;
     final id = widget.post.id;
-    final cache = widget.readingCache;
-    BlogPost post;
-    try {
-      post = await widget.api.article(id);
-    } catch (error) {
-      if (error is BlogHttpException && error.isRemoved) {
-        await cache?.forget(home, id);
-        return (post: null, offline: false, removed: true);
-      }
-      final cached = await cache?.find(home, id);
-      if (cached == null) return (post: null, offline: false, removed: false);
-      return _showCached(cached);
+    if (widget.authenticated) {
+      await _showPost(widget.post, request);
+      return;
     }
-    if (mounted) await cache?.remember(home, post);
-    return (post: post, offline: false, removed: false);
+    final cached = widget.initiallyOffline && !retry
+        ? widget.post
+        : await cache?.find(home, id);
+    if (!mounted || request != _request) return;
+    final offline = widget.initiallyOffline && !retry;
+    if (cached != null && !retry) {
+      await _showPost(cached, request, offline: offline);
+      if (!mounted || request != _request) return;
+      unawaited(cache?.remember(home, cached));
+      if (offline) return;
+    }
+    try {
+      final post = cached == null
+          ? await widget.api.article(id)
+          : await widget.api.revalidate(cached);
+      if (!mounted || request != _request) return;
+      if (cached != null &&
+          !retry &&
+          (identical(post, cached) ||
+              mapEquals(post.toJson(), cached.toJson()))) {
+        return;
+      }
+      await _showPost(post, request);
+      if (mounted && request == _request) {
+        unawaited(cache?.remember(home, post));
+      }
+    } catch (error) {
+      if (!mounted || request != _request) return;
+      final removed = error is BlogHttpException && error.isRemoved;
+      if (removed) unawaited(cache?.forget(home, id));
+      if (!removed && cached != null) {
+        await _showPost(cached, request, offline: true);
+        return;
+      }
+      setState(() {
+        _article = (post: null, offline: false, removed: removed);
+        _document = null;
+        _retrying = false;
+      });
+    }
   }
 
   void _reload() {
-    setState(() {
-      _post = _loadPost();
-    });
+    setState(() => _retrying = true);
+    unawaited(_load(retry: true));
   }
 
   Future<void> _edit() async {
@@ -374,14 +526,6 @@ class _ArticlePageState extends State<BlogArticlePage> {
     } else {
       Navigator.of(context).pop();
     }
-  }
-
-  _ArticleDocument? _document;
-
-  _ArticleDocument _documentFor(String source) {
-    final existing = _document;
-    if (existing != null && existing.source == source) return existing;
-    return _document = _ArticleDocument(source);
   }
 
   Future<void> _showOutline(_ArticleDocument document) async {
@@ -415,8 +559,19 @@ class _ArticlePageState extends State<BlogArticlePage> {
       },
     );
     if (!mounted || heading == null || _document != document) return;
+    if (heading.anchor.currentContext == null) {
+      setState(
+        () => _anchor =
+            document.headings.entries
+                .firstWhere((e) => e.value == heading)
+                .key +
+            1,
+      );
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || document != _document) return;
+    }
     final target = heading.anchor.currentContext;
-    if (target == null) return;
+    if (target == null || !target.mounted) return;
     await Scrollable.ensureVisible(
       target,
       alignment: .05,
@@ -426,55 +581,44 @@ class _ArticlePageState extends State<BlogArticlePage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<_Article>(
-    future: _post,
-    builder: (context, result) {
-      final retrying = result.connectionState != ConnectionState.done;
-      final article = result.data;
-      final canKeepReading =
-          article?.offline == true ||
-          (article != null && article.post == null && !article.removed);
-      final post = article?.post;
-      final document =
-          post != null &&
-              (!retrying || canKeepReading) &&
-              article?.removed != true
-          ? _documentFor(post.html)
-          : null;
-      final theme = widget.markdownTheme;
-      return Scaffold(
-        backgroundColor: theme.background(context),
-        appBar: AppBar(
-          title: const Text('文章'),
-          actions: [
-            IconButton(
-              tooltip: '文章目录',
-              icon: const Icon(Icons.format_list_bulleted_rounded),
-              onPressed: document == null || document.headings.isEmpty
-                  ? null
-                  : () => _showOutline(document),
-            ),
-            if (widget.onEdit != null)
-              IconButton(
-                tooltip: '编辑文章',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: _edit,
-              ),
-          ],
-        ),
-        body: SafeArea(
-          child: _articleBody(
-            context,
-            article,
-            document,
-            retrying,
-            canKeepReading,
-            theme,
+  Widget build(BuildContext context) {
+    final article = _article;
+    final retrying = _retrying;
+    final canKeepReading = article != null;
+    final document = _document;
+    final theme = widget.markdownTheme;
+    return Scaffold(
+      backgroundColor: theme.background(context),
+      appBar: AppBar(
+        title: const Text('文章'),
+        actions: [
+          IconButton(
+            tooltip: '文章目录',
+            icon: const Icon(Icons.format_list_bulleted_rounded),
+            onPressed: document == null || document.headings.isEmpty
+                ? null
+                : () => _showOutline(document),
           ),
+          if (widget.onEdit != null)
+            IconButton(
+              tooltip: '编辑文章',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: _edit,
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: _articleBody(
+          context,
+          article,
+          document,
+          retrying,
+          canKeepReading,
+          theme,
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   Widget _articleBody(
     BuildContext context,
@@ -485,14 +629,22 @@ class _ArticlePageState extends State<BlogArticlePage> {
     BlogMarkdownTheme theme,
   ) {
     if (retrying && !canKeepReading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: SizedBox.square(
+          dimension: 30,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.6,
+            semanticsLabel: '正在加载文章',
+          ),
+        ),
+      );
     }
     if (article?.removed == true) {
       return const Center(child: Text('这篇文章已下架或不存在。'));
     }
     final post = article?.post;
     if (article == null || post == null || document == null) {
-      return ConsolePage(
+      return BlogScrollPage(
         children: [
           _RequestNotice(
             message: '这篇文章还没有离线缓存。',
@@ -502,7 +654,8 @@ class _ArticlePageState extends State<BlogArticlePage> {
         ],
       );
     }
-    return ConsolePage(
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (article.offline)
           _RequestNotice(
@@ -511,20 +664,84 @@ class _ArticlePageState extends State<BlogArticlePage> {
             retry: _reload,
           ),
         const SizedBox(height: 12),
-        SelectableText(post.title, style: theme.heading(context, 1)),
+        SelectableText(
+          post.title,
+          textAlign: theme == BlogMarkdownTheme.github
+              ? TextAlign.start
+              : TextAlign.center,
+          style: theme.heading(context, 1),
+        ),
+        if (theme == BlogMarkdownTheme.vue)
+          Center(
+            child: Container(
+              width: 108,
+              height: 2,
+              margin: const EdgeInsets.only(top: 10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.transparent,
+                    theme.accent(context),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
         const SizedBox(height: 8),
         _PostMetadata(post: post),
+        if (post.summary.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            post.summary,
+            style: theme
+                .body(context)
+                .copyWith(color: context.muted, fontSize: 14),
+          ),
+        ],
         const SizedBox(height: 20),
-        for (final (index, node) in document.nodes.indexed)
-          if (document.headings[index] case final heading?)
-            Semantics(
-              key: heading.anchor,
-              header: true,
-              child: _block(context, node, theme),
-            )
-          else
-            _block(context, node, theme),
       ],
+    );
+    Widget item(int index) {
+      Widget child = header;
+      if (index > 0) {
+        child = _block(context, document.nodes[index - 1], theme);
+        if (document.headings[index - 1] case final heading?) {
+          child = Semantics(key: heading.anchor, header: true, child: child);
+        }
+      }
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      );
+    }
+
+    // Jump to an unbuilt heading without laying out every earlier paragraph.
+    return BlogScrollPage.scrollable(
+      child: CustomScrollView(
+        key: ValueKey(_anchor),
+        center: _center,
+        slivers: [
+          if (_anchor > 0)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              sliver: SliverList.builder(
+                itemCount: _anchor,
+                itemBuilder: (_, i) => item(_anchor - 1 - i),
+              ),
+            ),
+          SliverPadding(
+            key: _center,
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+            sliver: SliverList.builder(
+              itemCount: document.nodes.length + 1 - _anchor,
+              itemBuilder: (_, i) => item(i + _anchor),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -543,8 +760,9 @@ class _ArticlePageState extends State<BlogArticlePage> {
     BlogMarkdownTheme theme,
     TextStyle style,
   ) {
-    if (element.children.isEmpty)
+    if (element.children.isEmpty) {
       return SelectableText(element.text, style: style);
+    }
     return SelectableText.rich(
       TextSpan(
         children: [
@@ -630,6 +848,28 @@ class _ArticlePageState extends State<BlogArticlePage> {
     );
   }
 
+  final _imageLoads = <String, Future<Uint8List>>{};
+  Widget _image(Uri uri) {
+    final loader = widget.loadImage;
+    if (loader != null &&
+        uri.origin == widget.api.home.origin &&
+        RegExp(r'^/media/[a-f0-9]{64}\.(jpg|png|webp)$').hasMatch(uri.path)) {
+      final name = uri.pathSegments.last;
+      return FutureBuilder(
+        future: _imageLoads.putIfAbsent(name, () => loader(name)),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Text('图片暂时无法加载');
+          if (!snapshot.hasData) return const LinearProgressIndicator();
+          return Image.memory(snapshot.data!);
+        },
+      );
+    }
+    return Image.network(
+      uri.toString(),
+      errorBuilder: (_, _, _) => const Text('图片暂时无法加载'),
+    );
+  }
+
   Widget _block(BuildContext context, dom.Node node, BlogMarkdownTheme theme) {
     if (node is! dom.Element) return const SizedBox.shrink();
     final tag = node.localName;
@@ -638,11 +878,25 @@ class _ArticlePageState extends State<BlogArticlePage> {
       'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6' => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _formattedText(
-            context,
-            node,
-            theme,
-            theme.heading(context, int.parse(tag!.substring(1))),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: theme == BlogMarkdownTheme.vue && tag == 'h2'
+                  ? Border(
+                      left: BorderSide(color: theme.accent(context), width: 3),
+                    )
+                  : null,
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: theme == BlogMarkdownTheme.vue && tag == 'h2' ? 10 : 0,
+              ),
+              child: _formattedText(
+                context,
+                node,
+                theme,
+                theme.heading(context, int.parse(tag!.substring(1))),
+              ),
+            ),
           ),
           if (theme.ruledHeadings && (tag == 'h1' || tag == 'h2'))
             Padding(
@@ -655,7 +909,9 @@ class _ArticlePageState extends State<BlogArticlePage> {
       'pre' => Container(
         width: double.infinity,
         decoration: BoxDecoration(
-          color: theme.codeBackground(context),
+          color: theme == BlogMarkdownTheme.vue
+              ? const Color(0xFF0D1B25)
+              : theme.codeBackground(context),
           borderRadius: BorderRadius.circular(8),
         ),
         padding: const EdgeInsets.all(12),
@@ -663,7 +919,9 @@ class _ArticlePageState extends State<BlogArticlePage> {
           scrollDirection: Axis.horizontal,
           child: SelectableText(
             node.text.trimRight(),
-            style: theme.code(context),
+            style: theme == BlogMarkdownTheme.vue
+                ? theme.code(context).copyWith(color: const Color(0xFFD6E6F0))
+                : theme.code(context),
           ),
         ),
       ),
@@ -709,11 +967,7 @@ class _ArticlePageState extends State<BlogArticlePage> {
         children: [
           if (node.text.trim().isNotEmpty || tag == 'hr') content,
           for (final image in images)
-            if (_link(image, 'src') case final uri?)
-              Image.network(
-                uri.toString(),
-                errorBuilder: (_, _, _) => const Text('图片暂时无法加载'),
-              ),
+            if (_link(image, 'src') case final uri?) _image(uri),
           for (final anchor in node.querySelectorAll('a'))
             if (_link(anchor, 'href') case final uri?)
               TextButton(
@@ -727,8 +981,15 @@ class _ArticlePageState extends State<BlogArticlePage> {
   }
 }
 
+_ArticleDocument _parseArticle(String source) => _ArticleDocument(source);
+
 class _ArticleDocument {
-  _ArticleDocument(this.source) : nodes = html.parseFragment(source).nodes {
+  _ArticleDocument(this.source)
+    : nodes = html
+          .parseFragment(source)
+          .nodes
+          .whereType<dom.Element>()
+          .toList(growable: false) {
     const levels = {'h1': 1, 'h2': 2, 'h3': 3, 'h4': 4, 'h5': 5, 'h6': 6};
     for (final (index, node) in nodes.indexed) {
       if (node is! dom.Element) continue;

@@ -1,8 +1,51 @@
-/* Original, scoped styles inspired by github-markdown-css (MIT),
-   blinkfox/typora-vue-theme (Apache-2.0), and johno/pixyll (MIT).
-   https://github.com/sindresorhus/github-markdown-css
-   https://github.com/blinkfox/typora-vue-theme
-   https://github.com/johno/pixyll */
+/* GitHub style inspired by https://github.com/sindresorhus/github-markdown-css
+
+Adapted from https://github.com/ishixi233/shittori/tree/9bd92e68c5eea39d15f3aa9000c309afe855a28d/themes/typora
+MIT License
+
+Copyright (c) 2026 Lazy_poems
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Adapted from https://github.com/Jdante313/typora-blue-ice/tree/2c81d87fea9df9a5f22fca28e2edd2318a75fe6b
+MIT License
+
+Copyright (c) 2026 Blue Ice By J
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 .prose[data-markdown-theme] {
   --md-ink: #24292f;
   --md-heading: #24292f;
@@ -43,47 +86,216 @@
 .prose[data-markdown-theme] :is(th,td) { padding: .5em .8em; border: 1px solid var(--md-line); }
 .prose[data-markdown-theme] th { background: var(--md-code); text-align: left; }
 .prose[data-markdown-theme] tr:nth-child(even) { background: var(--md-code); }
-.prose[data-markdown-theme="vue"] {
-  --md-link: #16784f;
-  --md-line: #cbded3;
-  --md-ink: #283b34;
-  --md-heading: #185e45;
-  --md-muted: #53665e;
-  --md-code: #f1f6f3;
-  --md-quote: #edf7f0;
-  line-height: 1.78;
+:root[data-theme="dark"] {
+  --ice-canvas: #0d1a22;
+  --ice-canvas-deep: #0a151c;
+  --ice-canvas-fade: #10202a;
+  --ice-panel: rgba(21, 38, 49, 0.78);
+  --ice-panel-solid: #16262f;
+  --ice-panel-soft: rgba(26, 45, 57, 0.66);
+  --ice-ink: #e9f4f9;
+  --ice-ink-mid: #a3bcc8;
+  --ice-accent: #5bc4e8;
+  --ice-accent-light: #8ad8f2;
+  --ice-accent-soft: rgba(91, 196, 232, 0.16);
+  --ice-accent-softer: rgba(91, 196, 232, 0.08);
+  --ice-hairline: rgba(122, 186, 212, 0.22);
+  --ice-hairline-soft: rgba(122, 186, 212, 0.12);
+  --ice-code-bg: #08131a;
+  --ice-code-bg-2: #060f15;
+  --ice-code-ink: #d6e6f0;
+  --ice-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34), 0 2px 10px rgba(0, 0, 0, 0.22);
+  --ice-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.36), 0 12px 30px rgba(0, 0, 0, 0.30);
+  --ice-hairline-top: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-.prose[data-markdown-theme="vue"] blockquote { border-inline-start-color: #42b983; }
-.prose[data-markdown-theme="vue"] h1 { font-size: 1.85em; }
-.prose[data-markdown-theme="vue"] h2 { font-size: 1.5em; }
-.prose[data-markdown-theme="vue"] pre { border: 1px solid var(--md-line); }
-.prose[data-markdown-theme="pixyll"] {
-  --md-ink: #352f29;
-  --md-heading: #302a25;
-  --md-link: #83562d;
-  --md-line: #d9cbb9;
-  --md-muted: #786456;
-  --md-code: #f3ece0;
-  --md-quote: transparent;
-  --md-bg: #fcf9f2;
-  font-family: Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif;
-  font-size: 17px;
-  line-height: 1.95;
+:root {
+  --ice-canvas: #e9f1f7;
+  --ice-canvas-deep: #dfeaf2;
+  --ice-canvas-fade: #f4f9fc;
+  --ice-panel: rgba(255, 255, 255, 0.76);
+  --ice-panel-solid: #ffffff;
+  --ice-panel-soft: rgba(238, 247, 252, 0.72);
+  --ice-ink: #0c1c26;
+  --ice-ink-mid: #45606f;
+  --ice-accent: #1e88b0;
+  --ice-accent-light: #4fb4d8;
+  --ice-accent-soft: rgba(30, 136, 176, 0.10);
+  --ice-accent-softer: rgba(30, 136, 176, 0.055);
+  --ice-hairline: rgba(30, 136, 176, 0.14);
+  --ice-hairline-soft: rgba(30, 136, 176, 0.08);
+  --ice-code-bg: #0d1b25;
+  --ice-code-bg-2: #0a1520;
+  --ice-code-ink: #d6e6f0;
+  --ice-shadow-sm: 0 1px 2px rgba(14, 44, 60, 0.05), 0 2px 8px rgba(14, 44, 60, 0.05);
+  --ice-shadow-md: 0 2px 6px rgba(14, 44, 60, 0.06), 0 10px 26px rgba(14, 44, 60, 0.08);
+  --ice-hairline-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ice-font-display: Optima, Candara, "Avenir Next", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ice-font-body: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ice-font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "JetBrains Mono", "Cascadia Code", "PingFang SC", monospace;
 }
-.prose[data-markdown-theme="pixyll"] :is(h1,h2,h3,h4,h5,h6) {
-  font-family: var(--sans);
-  font-weight: 750;
-  border: 0;
-  padding-bottom: 0;
+:root[data-theme="dark"] {
+  --s-paper: #1e2228;
+  --s-surface: #252a32;
+  --s-rule: #3a424e;
+  --s-ink: #c6cad1;
+  --s-ink-strong: #e4e7eb;
+  --s-ink-soft: #929ba8;
+  --s-accent: #8fb3da;
+  --s-table-line: rgba(198, 202, 209, 0.07);
+  --s-table-head-line: rgba(198, 202, 209, 0.22);
 }
-.prose[data-markdown-theme="pixyll"] h1 { font-size: 1.95em; }
-.prose[data-markdown-theme="pixyll"] > * + * { margin-block-start: 1.15em; }
-.prose[data-markdown-theme="pixyll"] blockquote { font-style: italic; border-inline-start-width: 2px; }
-.reading[data-article-theme="vue"] .article-header h1 { color: #185e45; }
-.reader-theme:has(.reading[data-article-theme="pixyll"]) { background: #fcf9f2; }
-.reading[data-article-theme="pixyll"] .article-header h1 { font-size: clamp(2rem,4vw,2.7rem); color: #302a25; }
-.reader-theme:has(.reading[data-article-theme="pixyll"]) .reader-article-header { background: rgba(252,249,242,.92); }
-.prose[data-markdown-theme="pixyll"].preview-body { padding: 14px; border-radius: 7px; }
+:root {
+  --s-paper: #f9f6ef;
+  --s-surface: #f2eee4;
+  --s-rule: #ddd6c8;
+  --s-ink: #2b2926;
+  --s-ink-strong: #1c1b19;
+  --s-ink-soft: #6a655c;
+  --s-accent: #42602d;
+  --s-table-line: rgba(43, 41, 38, 0.07);
+  --s-table-head-line: rgba(43, 41, 38, 0.22);
+}
+/* Legacy keys pixyll and vue preserve saved articles and API compatibility. */
+.reader-theme:has([data-article-theme="pixyll"]), .editor-rendered:has([data-markdown-theme="pixyll"]), .theme-swatch-pixyll {
+  --paper: var(--s-paper);
+  --text: var(--s-ink);
+  --title: var(--s-ink-strong);
+  --subtle: var(--s-ink-soft);
+  --rule: var(--s-rule);
+  --highlight: var(--s-accent);
+  --surface-code: var(--s-surface);
+  --face: "Source Serif 4", "Source Han Serif SC VF", "Source Han Serif SC", "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+  --display: "EB Garamond", "FZDaBiaoSong-B06S", var(--face);
+}
+.reader-theme:has([data-article-theme="vue"]), .editor-rendered:has([data-markdown-theme="vue"]), .theme-swatch-vue {
+  --paper: var(--ice-canvas);
+  --text: var(--ice-ink);
+  --title: var(--ice-ink);
+  --subtle: var(--ice-ink-mid);
+  --rule: var(--ice-hairline);
+  --highlight: var(--ice-accent);
+  --surface-code: var(--ice-accent-soft);
+  --face: var(--ice-font-body);
+  --display: var(--ice-font-display);
+}
+body.reader-theme:has(:is([data-article-theme="vue"], [data-article-theme="pixyll"])),
+.editor-rendered:has([data-markdown-theme="vue"], [data-markdown-theme="pixyll"]) {
+  background: var(--paper);
+  --muted: var(--subtle);
+  --line: var(--rule);
+}
+.reader-theme:has([data-article-theme="vue"], [data-article-theme="pixyll"]) .reader-article-header {
+  background: color-mix(in srgb, var(--paper) 93%, transparent);
+}
+.reading:is([data-article-theme="pixyll"], [data-article-theme="vue"]) .article-header h1,
+.prose:is([data-markdown-theme="pixyll"], [data-markdown-theme="vue"]) h1 {
+  font: 700 clamp(1.75rem, 4vw, 2.5rem)/1.4 var(--display);
+  text-align: center;
+  color: var(--title);
+  border: none;
+  padding: 0;
+}
+.reading:is([data-article-theme="pixyll"], [data-article-theme="vue"]) .article-meta { justify-content: center; }
+.prose:is([data-markdown-theme="pixyll"], [data-markdown-theme="vue"]) {
+  --md-bg: transparent;
+  --md-ink: var(--text);
+  --md-heading: var(--title);
+  --md-link: var(--highlight);
+  --md-line: var(--rule);
+  --md-muted: var(--subtle);
+  --md-code: var(--surface-code);
+  font-family: var(--face);
+}
+.prose:is([data-markdown-theme="pixyll"], [data-markdown-theme="vue"]) pre code { color: inherit; background: none; padding: 0; }
+.prose:is([data-markdown-theme="pixyll"], [data-markdown-theme="vue"]) li::marker { color: var(--highlight); }
+.prose:is([data-markdown-theme="pixyll"], [data-markdown-theme="vue"]) a { text-decoration-color: currentColor; }
+
+/* Shittori */
+.prose[data-markdown-theme="pixyll"] { font-size: clamp(16px, 2vw, 18px); line-height: 1.78; }
+.prose[data-markdown-theme="pixyll"] h2 { font-size: 1.333em; font-weight: 600; padding-bottom: 7px; }
+.prose[data-markdown-theme="pixyll"] h3 { font-size: 1.11em; }
+.prose[data-markdown-theme="pixyll"] > h2:not(:first-child) { margin-top: 2.3em; }
+.prose[data-markdown-theme="pixyll"] :is(em, blockquote) { font-family: "LXGW WenKai", "Kaiti SC", KaiTi, var(--face); font-style: normal; }
+.prose[data-markdown-theme="pixyll"] em { color: var(--s-accent); }
+.prose[data-markdown-theme="pixyll"] blockquote { padding: 0 0 0 1em; border-left: 2px solid var(--s-rule); }
+.prose[data-markdown-theme="pixyll"] code { font-family: "JetBrains Mono", Consolas, monospace; }
+.prose[data-markdown-theme="pixyll"] pre { border-radius: 4px; font-size: 15px; }
+.prose[data-markdown-theme="pixyll"] :is(th,td) { border: 0; padding: 8px 1em; box-shadow: inset 0 -1px var(--s-table-line); }
+.prose[data-markdown-theme="pixyll"] :is(th,tr:nth-child(even)) { background: none; }
+.prose[data-markdown-theme="pixyll"] :is(th,tbody tr:last-child td) { box-shadow: inset 0 -1px var(--s-table-head-line); }
+
+/* Blue Ice */
+body.reader-theme:has(.reading[data-article-theme="vue"]) {
+  background: linear-gradient(160deg, var(--ice-canvas-deep), var(--ice-canvas) 40%, var(--ice-canvas-fade));
+}
+.reading[data-article-theme="vue"] {
+  max-width: 920px;
+  margin-block: clamp(12px, 3vw, 34px);
+  padding: clamp(18px, 5vw, 64px) clamp(14px, 6vw, 72px);
+  background: var(--ice-panel);
+  border: 1px solid var(--ice-hairline-soft);
+  border-radius: 20px;
+  box-shadow: var(--ice-shadow-md), var(--ice-hairline-top);
+}
+.editor-rendered:has([data-markdown-theme="vue"]) { background: var(--ice-panel-solid); }
+.prose[data-markdown-theme="vue"] { line-height: 1.82; }
+.prose[data-markdown-theme="vue"] :is(h2,h3,h4,h5,h6) { font-family: var(--display); font-weight: 600; line-height: 1.32; }
+.reading[data-article-theme="vue"] .article-header h1, .prose[data-markdown-theme="vue"] h1 { font-weight: 600; font-size: clamp(1.65rem, 4vw, 2.1rem); }
+.reading[data-article-theme="vue"] h1::after, .preview-body[data-markdown-theme="vue"] h1::after {
+  content: ""; display: block; height: 2px; width: 4.2em; max-width: 42%; margin: .52em auto 0;
+  background: linear-gradient(90deg, transparent, var(--ice-accent-light), var(--ice-accent), var(--ice-accent-light), transparent);
+  box-shadow: 0 2px 10px rgba(79,180,216,.28);
+}
+.prose[data-markdown-theme="vue"] h2 { position: relative; font-size: 1.56em; padding: 0 0 .42em .62em; }
+.prose[data-markdown-theme="vue"] h3 { position: relative; font-size: 1.24em; color: var(--ice-accent); padding-left: .72em; }
+.prose[data-markdown-theme="vue"] blockquote {
+  position: relative; padding: 1em 1.3em 1em 1.5em; background: var(--ice-panel-soft);
+  border: 1px solid var(--ice-hairline-soft); border-radius: 14px; box-shadow: var(--ice-shadow-sm), var(--ice-hairline-top);
+}
+.prose[data-markdown-theme="vue"] code { font-family: var(--ice-font-mono); }
+.prose[data-markdown-theme="vue"] pre {
+  background: linear-gradient(var(--ice-code-bg), var(--ice-code-bg-2));
+  color: var(--ice-code-ink); padding: 1.2em; border-radius: 14px; box-shadow: var(--ice-shadow-md);
+}
+.prose[data-markdown-theme="vue"] table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: 10px; }
+.prose[data-markdown-theme="vue"] :is(th,td) { border: 0; border-bottom: 1px solid var(--rule); }
+.prose[data-markdown-theme="vue"] th { background: linear-gradient(var(--ice-accent-soft), var(--ice-accent-softer)); }
+.prose[data-markdown-theme="vue"] tr:nth-child(even) { background: var(--ice-accent-softer); }
+@media (max-width: 540px) {
+  .reading[data-article-theme="vue"] { width: calc(100% - 16px); border-radius: 14px; }
+  .prose[data-markdown-theme="vue"] h2 { font-size: 1.35em; }
+}
+.prose[data-markdown-theme="vue"] h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.16em;
+  bottom: 0.62em;
+  width: 4px;
+  border-radius: 3px;
+  background-image: linear-gradient(180deg, var(--ice-accent-light), var(--ice-accent));
+}
+.prose[data-markdown-theme="vue"] h3::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.46em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ice-accent-light);
+  box-shadow: 0 0 0 3px var(--ice-accent-soft);
+}
+.prose[data-markdown-theme="vue"] blockquote::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.75em;
+  bottom: 0.75em;
+  width: 3px;
+  border-radius: 3px;
+  background-image: linear-gradient(180deg, var(--ice-accent-light), rgba(30, 136, 176, 0.25));
+}
 
 .editor-markdown-theme { padding: 0; border: 0; margin: 0; min-width: 0; }
 .editor-markdown-theme legend { font-weight: 600; font-size: .84rem; margin-bottom: 5px; }
@@ -97,6 +309,5 @@
 .markdown-theme-option:has(input:checked) { color: var(--ink); background: var(--tint); border-color: #bbb; }
 .markdown-theme-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .markdown-theme-swatch { display: inline-grid; place-items: center; width: 23px; height: 22px; background: #f6f8fa; border-radius: 4px; font-size: .77rem; color: #24292f; font-weight: 700; }
-.theme-swatch-vue { background: #edf7f0; color: #185e45; }
-.theme-swatch-pixyll { background: #f3ece0; color: #83562d; font-family: Georgia, serif; }
-@media (max-width: 480px) { .editor-markdown-theme { margin-block: 10px 4px; } .prose[data-markdown-theme="pixyll"] { font-size: 16px; } }
+.markdown-theme-option :is(.theme-swatch-vue, .theme-swatch-pixyll) { background: var(--paper); color: var(--highlight); font-family: var(--face); }
+@media (max-width: 480px) { .editor-markdown-theme { margin-block: 10px 4px; } }

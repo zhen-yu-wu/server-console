@@ -7,10 +7,15 @@ import 'blog_markdown_theme.dart';
 class BlogMarkdownController extends TextEditingController {
   BlogMarkdownController({
     super.text,
-    BlogMarkdownTheme markdownTheme = BlogMarkdownTheme.github,
-  }) : _markdownTheme = markdownTheme;
+    this._markdownTheme = BlogMarkdownTheme.github,
+  });
 
-  final BlogMarkdownTheme _markdownTheme;
+  BlogMarkdownTheme _markdownTheme;
+
+  set markdownTheme(BlogMarkdownTheme theme) {
+    _markdownTheme = theme;
+    notifyListeners();
+  }
 
   static final _heading = RegExp(r'^ {0,3}(#{1,6})[ \t]+(?=\S)');
   static final _headingEnd = RegExp(r'[ \t]+#+[ \t]*$');

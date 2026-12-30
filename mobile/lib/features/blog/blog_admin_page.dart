@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,6 +12,7 @@ import '../connections/ssh_client_service.dart';
 import 'blog_admin_api.dart';
 import 'blog_admin_settings.dart';
 import 'blog_api.dart';
+import 'blog_scroll_page.dart';
 import 'blog_posts_page.dart';
 import 'blog_markdown_controller.dart';
 import 'blog_markdown_theme.dart';
@@ -320,6 +324,9 @@ class _BlogAdminPageState extends State<BlogAdminPage> {
           builder: (_) => BlogArticlePage.authenticated(
             api: BlogApi(address),
             post: article,
+            loadImage: widget.api is BlogMediaClient
+                ? (widget.api as BlogMediaClient).image
+                : null,
             markdownTheme:
                 widget.markdownTheme?.call() ?? BlogMarkdownTheme.github,
           ),
@@ -452,7 +459,7 @@ class _BlogAdminPageState extends State<BlogAdminPage> {
     if (error == null || _busy) {
       return const Center(child: CircularProgressIndicator());
     }
-    return ConsolePage(
+    return BlogScrollPage(
       children: [
         Panel(
           child: Column(
@@ -467,7 +474,7 @@ class _BlogAdminPageState extends State<BlogAdminPage> {
     );
   }
 
-  Widget _loginForm() => ConsolePage(
+  Widget _loginForm() => BlogScrollPage(
     children: [
       Panel(
         child: Form(
@@ -534,7 +541,7 @@ class _BlogAdminPageState extends State<BlogAdminPage> {
     ],
   );
 
-  Widget _articleList() => ConsolePage(
+  Widget _articleList() => BlogScrollPage(
     children: [
       Align(
         alignment: Alignment.centerRight,
@@ -777,9 +784,11 @@ class _PostEditorState extends State<_PostEditor> {
   late final _title = TextEditingController(text: widget.post.title);
   late final _category = TextEditingController(text: widget.post.category);
   late final _summary = TextEditingController(text: widget.post.summary);
+  late BlogMarkdownTheme _theme =
+      widget.post.markdownTheme ?? widget.markdownTheme;
   late final _body = BlogMarkdownController(
     text: widget.post.body,
-    markdownTheme: widget.markdownTheme,
+    markdownTheme: _theme,
   );
   late bool _isPrivate = widget.post.isPrivate;
   bool _busy = false;
@@ -793,6 +802,91 @@ class _PostEditorState extends State<_PostEditor> {
     _summary.dispose();
     _body.dispose();
     super.dispose();
+  }
+
+  static const _files = MethodChannel('server_console/blog_files');
+
+  Future<void> _preview() async {
+    if (_busy || _needsLogin) return;
+    final api = widget.api as BlogMediaClient;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final post = await api.preview(_title.text, _body.text);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => BlogArticlePage.authenticated(
+            api: BlogApi(api.readerHome),
+            post: post,
+            markdownTheme: _theme,
+            loadImage: api.image,
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() {
+          _needsLogin = error is BlogAdminSessionExpired;
+          _error = _errorMessage(error);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _fileAction({required bool export}) async {
+    if (_busy || _needsLogin) return;
+    final api = widget.api as BlogMediaClient;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final offset = _body.selection.isValid
+        ? _body.selection.end
+        : _body.text.length;
+    try {
+      if (export) {
+        final id = widget.post.id!;
+        final bytes = await api.exportZip(id);
+        if (!mounted) return;
+        final saved = await _files.invokeMethod<bool>('saveZip', {
+          'name': 'article-$id.zip',
+          'bytes': bytes,
+        });
+        if (mounted && saved == true) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('已导出上次保存的文章和图片')));
+        }
+      } else {
+        final bytes = await _files.invokeMethod<Uint8List>('pickImage');
+        if (bytes == null || !mounted) return;
+        final url = await api.uploadImage(bytes);
+        if (!mounted) return;
+        final md = '\n\n![图片描述]($url)\n\n';
+        if (_body.text.length + md.length > 100000) {
+          throw const BlogAdminError('文章过长，请先缩短正文。');
+        }
+        _body.value = TextEditingValue(
+          text: _body.text.replaceRange(offset, offset, md),
+          selection: TextSelection.collapsed(offset: offset + md.length),
+        );
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() {
+          _needsLogin = error is BlogAdminSessionExpired;
+          _error = error is PlatformException
+              ? error.message
+              : _errorMessage(error);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _save({required bool publish}) async {
@@ -833,6 +927,7 @@ class _PostEditorState extends State<_PostEditor> {
           category: _category.text.trim(),
           summary: _summary.text.trim(),
           body: _body.text,
+          markdownTheme: _theme,
           isPrivate: _isPrivate,
         ),
         publish: publish,
@@ -858,8 +953,11 @@ class _PostEditorState extends State<_PostEditor> {
   Future<void> _delete() async {
     final id = widget.post.id;
     if (_busy || _needsLogin || id == null) return;
-    if (!await _confirmDelete(context, widget.post.title) || !mounted || _busy)
+    if (!await _confirmDelete(context, widget.post.title) ||
+        !mounted ||
+        _busy) {
       return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -901,6 +999,20 @@ class _PostEditorState extends State<_PostEditor> {
         title: Text(widget.post.id == null ? '写文章' : '编辑文章'),
         backgroundColor: context.paper,
         actions: [
+          if (widget.api is BlogMediaClient)
+            IconButton(
+              tooltip: '预览正文',
+              onPressed: _busy || _needsLogin ? null : _preview,
+              icon: const Icon(Icons.visibility_outlined),
+            ),
+          if (widget.post.id != null && widget.api is BlogMediaClient)
+            IconButton(
+              tooltip: '导出上次保存的 ZIP',
+              onPressed: _busy || _needsLogin
+                  ? null
+                  : () => _fileAction(export: true),
+              icon: const Icon(Icons.file_download_outlined),
+            ),
           if (widget.post.id != null)
             IconButton(
               tooltip: '删除文章',
@@ -917,7 +1029,7 @@ class _PostEditorState extends State<_PostEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: ConsolePage(
+                child: BlogScrollPage(
                   children: [
                     TextFormField(
                       controller: _title,
@@ -955,7 +1067,17 @@ class _PostEditorState extends State<_PostEditor> {
                       ),
                     ),
                     ExpansionTile(
-                      title: const Text('分类与摘要'),
+                      leading: const Icon(Icons.sell_outlined, size: 18),
+                      title: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _category,
+                        builder: (_, value, _) => Text(
+                          value.text.trim().isEmpty
+                              ? '分类与摘要'
+                              : '分类与摘要 · ${value.text.trim()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       tilePadding: EdgeInsets.zero,
                       textColor: context.accent,
                       collapsedTextColor: context.muted,
@@ -980,15 +1102,50 @@ class _PostEditorState extends State<_PostEditor> {
                           enabled: !_busy,
                           maxLength: 240,
                           maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: '摘要',
-                            counterText: '',
-                          ),
+                          decoration: const InputDecoration(labelText: '摘要'),
                         ),
                       ],
                     ),
                     Divider(height: 1, color: context.rule),
                     const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButton<BlogMarkdownTheme>(
+                            isExpanded: true,
+                            value: _theme,
+                            hint: const Text('文章主题'),
+                            items: [
+                              for (final theme in BlogMarkdownTheme.values)
+                                DropdownMenuItem(
+                                  value: theme,
+                                  child: Text(theme.label),
+                                ),
+                            ],
+                            onChanged: _busy
+                                ? null
+                                : (theme) {
+                                    if (theme != null) {
+                                      setState(() {
+                                        _theme = theme;
+                                        _body.markdownTheme = theme;
+                                      });
+                                    }
+                                  },
+                          ),
+                        ),
+                        if (widget.api is BlogMediaClient)
+                          TextButton.icon(
+                            onPressed: _busy || _needsLogin
+                                ? null
+                                : () => _fileAction(export: false),
+                            icon: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                            ),
+                            label: const Text('图片'),
+                          ),
+                      ],
+                    ),
                     TextFormField(
                       controller: _body,
                       enabled: !_busy,
@@ -997,7 +1154,7 @@ class _PostEditorState extends State<_PostEditor> {
                       maxLength: 100000,
                       keyboardType: TextInputType.multiline,
                       strutStyle: const StrutStyle(forceStrutHeight: false),
-                      style: widget.markdownTheme.body(context),
+                      style: _theme.body(context),
                       decoration: const InputDecoration(
                         labelText: '正文',
                         hintText: '开始写正文，支持 Markdown',
@@ -1032,13 +1189,18 @@ class _PostEditorState extends State<_PostEditor> {
                             onPressed: _signInAgain,
                             child: const Text('重新登录'),
                           ),
-                        OutlinedButton(
+                        TextButton(
                           onPressed: _busy || _needsLogin
                               ? null
                               : () => _save(publish: false),
                           child: Text(widget.post.published ? '转为草稿' : '保存草稿'),
                         ),
-                        FilledButton(
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.tone(
+                              const Color(0xFF176957),
+                            ),
+                          ),
                           onPressed: _busy || _needsLogin
                               ? null
                               : () => _save(publish: true),

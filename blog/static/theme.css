@@ -1,0 +1,68 @@
+.site-nav { display: flex; align-items: center; gap: 5px; }
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.theme-toggle:hover { color: var(--ink); background: var(--tint); }
+.theme-toggle[hidden], .theme-toggle .sun, [data-theme="dark"] .theme-toggle .moon { display: none; }
+[data-theme="dark"] .theme-toggle .sun { display: inline; }
+@media (max-width: 360px) {
+  .reader-article-header .reader-login { padding-inline: 8px; }
+  .reader-article-header .login-icon { display: none; }
+}
+
+html[data-theme="dark"] { color-scheme: dark; background: #17191c; }
+[data-theme="dark"] body {
+  --ink: #e7e9ed;
+  --muted: #acb2bc;
+  --accent: #fafafa;
+  --surface: #202328;
+  --line: #34383f;
+  --field-line: #525863;
+  --tint: #2b2f35;
+  background: #17191c;
+}
+[data-theme="dark"] .post-row:is(:hover, :focus-within) { background: var(--surface); }
+[data-theme="dark"] .reader-login { color: var(--ink); border-color: var(--line); }
+[data-theme="dark"] .reader-theme .site-header:not(.reader-article-header) .reader-login { color: var(--ink); }
+[data-theme="dark"] .reader-theme .site-header:not(.reader-article-header) .reader-login::before { background: var(--tint); }
+[data-theme="dark"] .reader-theme .site-header:not(.reader-article-header) .reader-login:hover::before { background: #3a3e45; }
+[data-theme="dark"] .tag {
+  background: var(--tint);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--tag-ink, var(--muted)) 32%, #17191c);
+  color: color-mix(in srgb, var(--tag-ink, var(--muted)) 32%, white);
+}
+[data-theme="dark"] .reader-article-header { background: rgb(23 25 28 / 93%); }
+[data-theme="dark"] .article-toc { background: rgb(32 35 40 / 96%); border-color: var(--line); color: var(--ink); }
+[data-theme="dark"] :is(.toc-link, .toc-header button) { color: var(--muted); }
+[data-theme="dark"] .article-toc :is(.toc-depth-0, .toc-link:hover, .toc-link[aria-current]) { color: var(--ink); }
+[data-theme="dark"] .toc-link[aria-current="location"]::before { background: var(--ink); }
+
+/* Markdown palettes shared by published articles and the editor preview. */
+[data-theme="dark"] .prose[data-markdown-theme="github"] {
+  --md-ink: var(--ink);
+  --md-heading: #f4f6fa;
+  --md-link: #87bfff;
+  --md-muted: var(--muted);
+  --md-bg: transparent;
+  --md-code: #252930;
+  --md-line: #414751;
+}
+/* Administration and sign-in. */
+[data-theme="dark"] .button:not(.secondary, .delete-confirm) { color: #17191c; background: #e4e7eb; border-color: transparent; }
+[data-theme="dark"] .button:not(.secondary, .delete-confirm):hover { background: white; }
+[data-theme="dark"] .form :is(input:not([type=hidden]), textarea) { background: #181b20; }
+[data-theme="dark"] :is(.editor-pane-heading, .editor-tabs, .site-form-footer) { background: var(--tint); }
+[data-theme="dark"] .delete-dialog { background: var(--surface); }
+[data-theme="dark"] .auth-transport { color: #e3b77b; }
+[data-theme="dark"] .delete-post-trigger { color: #ffaaa7; border-color: #673c40; }
+[data-theme="dark"] :is(.notice.error, .delete-dialog-emblem, .delete-post-trigger:hover) { background: #46292c; color: #ffb6b3; }
+[data-theme="dark"] .theme-swatch-github { background: #343944; color: #e7e9ed; }

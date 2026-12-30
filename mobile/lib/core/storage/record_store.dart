@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:sqflite/sqflite.dart';
 
 typedef RecordJson = Map<String, Object?>;
+
+List<RecordJson> _decodeRecords(List<String> rows) =>
+    rows.map((row) => jsonDecode(row) as RecordJson).toList();
 
 abstract interface class RecordStore {
   Future<List<RecordJson>> readAll(String collection);
@@ -31,6 +35,22 @@ class SqliteRecordStore implements RecordStore {
     );
   }
 
+  Future<RecordJson?> readOne(String collection, String id) async {
+    final rows = await (await _database).query(
+      'records',
+      columns: ['payload'],
+      where: 'collection = ? AND id = ?',
+      whereArgs: [collection, id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final text = rows.single['payload'] as String;
+    if (text.length > 32768) {
+      return (await compute(_decodeRecords, [text])).single;
+    }
+    return jsonDecode(text) as RecordJson;
+  }
+
   @override
   Future<List<RecordJson>> readAll(String collection) async {
     final rows = await (await _database).query(
@@ -40,10 +60,11 @@ class SqliteRecordStore implements RecordStore {
       whereArgs: [collection],
       orderBy: 'rowid',
     );
-    return [
-      for (final row in rows)
-        Map<String, Object?>.from(jsonDecode(row['payload'] as String) as Map),
-    ];
+    final payloads = rows.map((row) => row['payload'] as String).toList();
+    if (payloads.fold<int>(0, (n, text) => n + text.length) > 65536) {
+      return compute(_decodeRecords, payloads);
+    }
+    return _decodeRecords(payloads);
   }
 
   @override

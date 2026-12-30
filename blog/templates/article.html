@@ -9,6 +9,7 @@
       <a class="tag" data-tone="{{ post.category|category_tone }}" href="{{ url_for('home', category=post.category, _anchor='articles') }}">{{ post.category }}</a>
       {% include "privacy_badge.html" %}
       <time class="tag tag-date" datetime="{{ post.published_at|date|replace('.', '-') }}">{{ post.published_at|date }}</time>
+      {% include "reading_time.html" %}
     </div>
     {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
   </header>

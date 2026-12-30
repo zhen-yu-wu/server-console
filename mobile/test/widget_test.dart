@@ -127,13 +127,16 @@ class _TestBlogApi extends BlogApi {
   const _TestBlogApi(super.site);
 
   @override
-  Future<({List<BlogPost> posts, int pages})> feed({int page = 1}) async =>
-      (posts: [await article(1)], pages: 1);
+  Future<({List<BlogPost> posts, int pages})> feed({
+    int page = 1,
+    String query = '',
+  }) async => (posts: [await article(1)], pages: 1);
 
   @override
   Future<BlogPost> article(int id) async => BlogPost({
     'id': id,
     'title': '一篇测试文章',
+    'reading_minutes': 3,
     'category': '科研',
     'html': '<p>原生正文</p>',
   });
@@ -146,6 +149,8 @@ class _OfflineBlogApi extends BlogApi {
   Duration feedDelay = Duration.zero;
   int? articleStatus;
   int articleCalls = 0;
+  Duration articleDelay = Duration.zero;
+  BlogPost? response;
 
   static BlogPost sample(int id) => BlogPost({
     'id': id,
@@ -155,7 +160,10 @@ class _OfflineBlogApi extends BlogApi {
   });
 
   @override
-  Future<({List<BlogPost> posts, int pages})> feed({int page = 1}) async {
+  Future<({List<BlogPost> posts, int pages})> feed({
+    int page = 1,
+    String query = '',
+  }) async {
     if (feedDelay != Duration.zero) await Future<void>.delayed(feedDelay);
     if (feedFails) throw BlogHttpException(503);
     return (posts: [sample(1)], pages: 1);
@@ -164,6 +172,8 @@ class _OfflineBlogApi extends BlogApi {
   @override
   Future<BlogPost> article(int id) async {
     articleCalls++;
+    if (articleDelay != Duration.zero) await Future<void>.delayed(articleDelay);
+    if (response != null) return response!;
     if (articleStatus case final status?) throw BlogHttpException(status);
     return sample(id);
   }
@@ -314,6 +324,66 @@ void main() {
     restored.dispose();
   });
 
+  testWidgets('blog search opens, submits a date and closes', (tester) async {
+    final refresh = ChangeNotifier();
+    addTearDown(refresh.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlogPostsPage(
+            api: _TestBlogApi(Uri.parse('https://blog.example.test/')),
+            refresh: refresh,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('约 3 分钟'), findsOneWidget);
+    await tester.tap(find.byTooltip('搜索文章'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '2026-12 科研');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('取消搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets(
+    'long articles parse off the UI isolate and build visible blocks only',
+    (tester) async {
+      final post = BlogPost({
+        'id': 88,
+        'title': '长文',
+        'html':
+            '<h2>开头</h2>${List.filled(1000, '<p>测试段落</p>').join()}<h2>末节</h2>',
+      });
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BlogArticlePage.authenticated(
+              api: _TestBlogApi(Uri.parse('https://blog.example.test/')),
+              post: post,
+            ),
+          ),
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        for (var i = 0; i < 100 && find.text('开头').evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          await tester.pump();
+        }
+      });
+      expect(find.text('开头'), findsOneWidget);
+      expect(find.text('测试段落').evaluate().length, lessThan(100));
+      expect(find.text('末节'), findsNothing);
+      await tester.tap(find.byTooltip('文章目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('末节'));
+      await tester.pumpAndSettle();
+      expect(find.text('末节'), findsOneWidget);
+    },
+  );
+
   testWidgets('article outline navigates to a nested heading', (tester) async {
     final paragraphs = List.filled(30, '<p>正文段落</p>').join();
     final post = BlogPost({
@@ -332,7 +402,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final heading = find.text('目标小节');
-    expect(tester.getTopLeft(heading).dy, greaterThan(600));
+    expect(heading, findsNothing);
     await tester.tap(find.byTooltip('文章目录'));
     await tester.pumpAndSettle();
     final outline = find.byType(BackdropFilter);
@@ -419,14 +489,14 @@ void main() {
   });
 
   test(
-    'recent blog cache keeps ten distinct reads across app restarts',
+    'recent blog cache keeps fifteen distinct reads across app restarts',
     () async {
       final store = _MemoryStore();
       final cache = BlogReadingCache(store);
       final site = Uri.parse('https://blog.example.test/');
       final otherSite = Uri.parse('https://blog.example.test/other/');
       await Future.wait([
-        for (var id = 1; id <= 11; id++)
+        for (var id = 1; id <= 16; id++)
           cache.remember(site, _OfflineBlogApi.sample(id)),
       ]);
       await cache.remember(site, _OfflineBlogApi.sample(3));
@@ -435,6 +505,11 @@ void main() {
       final reopened = BlogReadingCache(store);
       expect((await reopened.recent(site)).map((item) => item.id), [
         3,
+        16,
+        15,
+        14,
+        13,
+        12,
         11,
         10,
         9,
@@ -449,6 +524,36 @@ void main() {
       await reopened.forget(otherSite, 3);
       expect(await reopened.recent(otherSite), isEmpty);
       expect((await reopened.find(site, 3))?.title, '离线文章 3');
+    },
+  );
+
+  testWidgets(
+    'cached text appears while revalidating and changes only after the response',
+    (tester) async {
+      final api = _OfflineBlogApi(Uri.parse('https://blog.example.test/'));
+      final cache = BlogReadingCache(_MemoryStore());
+      final old = _OfflineBlogApi.sample(1);
+      await cache.remember(api.home, old);
+      api.articleDelay = const Duration(seconds: 3);
+      api.response = BlogPost({...old.toJson(), 'html': '<p>更新正文</p>'});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlogArticlePage(
+            api: api,
+            post: old,
+            readingCache: cache,
+            initiallyOffline: false,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text('离线正文 1'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('正在阅读离线缓存。'), findsNothing);
+      await tester.pump(api.articleDelay);
+      await tester.pumpAndSettle();
+      expect(find.text('更新正文'), findsOneWidget);
+      expect((await cache.find(api.home, 1))?.html, api.response!.html);
     },
   );
 
@@ -1973,21 +2078,26 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
     await tester.tap(find.text('写文章'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, '标题'), '新的博客文章');
-    expect(find.text('Markdown 主题'), findsNothing);
+    final themePicker = find.byType(DropdownButton<BlogMarkdownTheme>);
+    await tester.ensureVisible(themePicker);
+    await tester.tap(themePicker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Blue Ice').last);
+    await tester.pumpAndSettle();
     final body = find.widgetWithText(TextFormField, '正文');
     await tester.ensureVisible(body);
     await tester.enterText(body, '# 新的正文');
-    await tester.tap(find.widgetWithText(OutlinedButton, '保存草稿'));
+    await tester.tap(find.text('保存草稿'));
     await tester.pumpAndSettle();
     expect(publisher.saved?.published, isFalse);
-    expect(publisher.saved?.markdownTheme, BlogMarkdownTheme.github);
+    expect(publisher.saved?.markdownTheme, BlogMarkdownTheme.vue);
     expect(find.widgetWithText(ChoiceChip, '草稿 1'), findsOneWidget);
     await tester.tap(find.byTooltip('编辑 新的博客文章'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextFormField>(body).controller?.text, '# 新的正文');
     await tester.ensureVisible(body);
     await tester.enterText(body, '# 发布前编辑过的正文');
-    final publish = find.widgetWithText(FilledButton, '发布文章');
+    final publish = find.text('发布文章');
     await tester.ensureVisible(publish);
     publisher.active = false;
     await tester.tap(publish);
@@ -2009,7 +2119,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
     await tester.tap(publish);
     await tester.pumpAndSettle();
     expect(publisher.saved?.body, '# 发布前编辑过的正文');
-    expect(publisher.saved?.markdownTheme, BlogMarkdownTheme.github);
+    expect(publisher.saved?.markdownTheme, BlogMarkdownTheme.vue);
     expect(publisher.saved?.published, isTrue);
     expect(
       tester
@@ -2024,7 +2134,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
     await tester.ensureVisible(privateOption);
     await tester.tap(privateOption);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '更新文章'));
+    await tester.tap(find.text('更新文章'));
     await tester.pumpAndSettle();
     expect(publisher.saved?.isPrivate, isTrue);
     expect(publisher.saved?.published, isTrue);
@@ -2043,7 +2153,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
       tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '公开')).selected,
       isFalse,
     );
-    await tester.tap(find.widgetWithText(OutlinedButton, '转为草稿'));
+    await tester.tap(find.text('转为草稿'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '撤回'));
     await tester.pumpAndSettle();
@@ -2080,7 +2190,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
     await tester.tap(find.text('写文章'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, '标题'), '列表删除测试');
-    await tester.tap(find.widgetWithText(OutlinedButton, '保存草稿'));
+    await tester.tap(find.text('保存草稿'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('删除 列表删除测试'));
     await tester.pumpAndSettle();
@@ -2102,7 +2212,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(menu.value.hidden, contains(blogModuleId));
-    final vue = find.text('Vue');
+    final vue = find.text('Blue Ice');
     await tester.ensureVisible(vue);
     await tester.pumpAndSettle();
     await tester.tap(vue);

@@ -1,0 +1,7 @@
+{% set minutes = post.body|reading_minutes %}
+<span class="reading-time" aria-label="预计阅读时间约 {{ minutes }} 分钟">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2"/>
+  </svg>
+  约 {{ minutes }} 分钟
+</span>

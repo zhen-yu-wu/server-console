@@ -39,8 +39,9 @@ class _BlogSettingsPageState extends State<BlogSettingsPage> {
   }
 
   Future<void> _save() async {
-    if (_saving || widget.settings.busy || !_form.currentState!.validate())
+    if (_saving || widget.settings.busy || !_form.currentState!.validate()) {
       return;
+    }
     setState(() => _saving = true);
     final address = parseBlogAddress(_address.text);
     final previous = widget.settings.value;
@@ -69,8 +70,9 @@ class _BlogSettingsPageState extends State<BlogSettingsPage> {
   Future<void> _selectMarkdownTheme(BlogMarkdownTheme theme) async {
     if (_saving ||
         widget.settings.busy ||
-        theme == widget.settings.value.markdownTheme)
+        theme == widget.settings.value.markdownTheme) {
       return;
+    }
     await widget.settings.setMarkdownTheme(theme);
     if (mounted && widget.settings.failed) {
       ScaffoldMessenger.of(context)

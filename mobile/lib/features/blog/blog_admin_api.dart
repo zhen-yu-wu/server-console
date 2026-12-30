@@ -27,6 +27,14 @@ abstract interface class BlogAdminClient {
   });
 }
 
+abstract interface class BlogMediaClient {
+  Uri get readerHome;
+  Future<BlogPost> preview(String title, String body);
+  Future<String> uploadImage(Uint8List bytes);
+  Future<Uint8List> exportZip(int id);
+  Future<Uint8List> image(String name);
+}
+
 abstract interface class BlogBrowserAccess {
   Future<Uri> browserEditor();
 }
@@ -41,7 +49,11 @@ abstract interface class BlogPasswordReset {
 }
 
 class BlogAdminApi
-    implements BlogAdminClient, BlogBrowserAccess, BlogPasswordReset {
+    implements
+        BlogAdminClient,
+        BlogMediaClient,
+        BlogBrowserAccess,
+        BlogPasswordReset {
   BlogAdminApi({
     required this.settings,
     required this.access,
@@ -277,10 +289,44 @@ cat "$release/port"
     }
   }
 
+  @override
+  Uri get readerHome => settings.address!;
+
+  @override
+  Future<BlogPost> preview(String title, String body) async {
+    final result = await _request('preview', data: {'body': body});
+    return BlogPost({
+      ...result,
+      'id': 0,
+      'title': title.trim().isEmpty ? '未命名文章' : title,
+    });
+  }
+
+  @override
+  Future<String> uploadImage(Uint8List bytes) async {
+    final json = await _request('images', upload: bytes);
+    final url = json['url'];
+    if (url is! String ||
+        !RegExp(r'^/media/[a-f0-9]{64}\.(jpg|png|webp)$').hasMatch(url)) {
+      throw const BlogAdminError('博客返回了无效的图片地址。');
+    }
+    return url;
+  }
+
+  @override
+  Future<Uint8List> exportZip(int id) async =>
+      (await _request('posts/$id/export', binary: true))['bytes'] as Uint8List;
+
+  @override
+  Future<Uint8List> image(String name) async =>
+      (await _request('images/$name', binary: true))['bytes'] as Uint8List;
+
   Future<Map<String, dynamic>> _request(
     String path, {
     Uri? root,
     Map<String, dynamic>? data,
+    Uint8List? upload,
+    bool binary = false,
   }) async {
     final session = root == null ? _session : null;
     final site = root ?? session?.root;
@@ -295,18 +341,35 @@ cat "$release/port"
     try {
       return await (() async {
         final request = await client.openUrl(
-          body == null ? 'GET' : 'POST',
+          body == null && upload == null ? 'GET' : 'POST',
           endpoint,
         );
         request.followRedirects = false;
         if (session != null) {
           request.headers.set('Authorization', 'Bearer ${session.token}');
         }
-        if (body != null) {
+        if (upload != null) {
+          request.headers.contentType = ContentType.binary;
+          request.contentLength = upload.length;
+          request.add(upload);
+        } else if (body != null) {
           request.headers.contentType = ContentType.json;
           request.add(utf8.encode(body));
         }
         final response = await request.close();
+        if (binary && response.statusCode == 200) {
+          final bytes = BytesBuilder(copy: false);
+          await for (final chunk in response) {
+            if (bytes.length + chunk.length > 32 * 1024 * 1024) {
+              throw const BlogAdminError('文件超过 32 MB，请在网页后台导出。');
+            }
+            bytes.add(chunk);
+          }
+          return <String, dynamic>{'bytes': bytes.takeBytes()};
+        }
+        if ((binary || upload != null) && response.statusCode == 404) {
+          throw const BlogAdminError('资源不存在或博客服务需要更新。');
+        }
         final responseBody = await utf8.decoder.bind(response).join();
         if (session != null && response.statusCode == HttpStatus.unauthorized) {
           await _forgetSession(session.token);

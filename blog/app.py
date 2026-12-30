@@ -1,34 +1,40 @@
 import argparse
+import calendar
 import hashlib
+import io
 import json
 import os
 import re
 import secrets
 import sqlite3
 import sys
+import tempfile
 import time
+import zipfile
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
-from functools import wraps
+from functools import lru_cache, wraps
 from getpass import getpass
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import (
-    Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for,
+    Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for,
 )
 from flask.sessions import SecureCookieSessionInterface
 from markdown_it import MarkdownIt
 from markupsafe import Markup
+from PIL import Image, ImageOps
 from waitress import serve
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
 ROOT = Path(__file__).resolve().parent
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table")
-MARKDOWN_THEMES = {"github": "GitHub", "vue": "Vue", "pixyll": "Pixyll"}
+MARKDOWN_THEMES = {"github": "GitHub", "vue": "Blue Ice", "pixyll": "Shittori"}
 PAGE_SIZE = 8
+BLOG_TZ = timezone(timedelta(hours=8))
 LOGIN_WINDOW = 15 * 60
 LOGIN_LIMIT = 10
 LOGIN_TOTAL_LIMIT = 40
@@ -66,6 +72,17 @@ CREATE TABLE IF NOT EXISTS posts (
     markdown_theme TEXT NOT NULL DEFAULT 'github' CHECK (markdown_theme IN ('github', 'vue', 'pixyll'))
 );
 CREATE INDEX IF NOT EXISTS posts_public ON posts(published_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS images (
+    name TEXT PRIMARY KEY,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS post_images (
+    post_id INTEGER NOT NULL REFERENCES posts(id),
+    name TEXT NOT NULL REFERENCES images(name),
+    PRIMARY KEY (post_id, name)
+);
+CREATE INDEX IF NOT EXISTS image_posts ON post_images(name, post_id);
 CREATE TABLE IF NOT EXISTS category_colors (
     id INTEGER PRIMARY KEY,
     category TEXT NOT NULL UNIQUE
@@ -92,8 +109,91 @@ CREATE TABLE IF NOT EXISTS api_creations (
 """
 
 
+IMAGE_LIMIT = 8 * 1024 * 1024
+UPLOAD_LIMIT = IMAGE_LIMIT + 128 * 1024
+MEDIA_PATH = re.compile(r"/media/([a-f0-9]{64}\.(?:jpg|png|webp))")
+
+
+def normalize_image(stream):
+    """Decode only supported still images and discard embedded metadata."""
+    with Image.open(stream, formats=("JPEG", "PNG", "WEBP")) as source:
+        if source.width * source.height > 20_000_000 or getattr(source, "is_animated", False):
+            raise ValueError
+        fmt = source.format
+        source.load()
+        image = ImageOps.exif_transpose(source)
+        if image.mode in ("P", "PA") or "transparency" in image.info:
+            image = image.convert("RGBA")
+        if image.mode not in ("RGB", "RGBA", "L", "LA") or fmt == "JPEG":
+            image = image.convert("RGB")
+        image.thumbnail((3200, 3200), Image.Resampling.LANCZOS)
+        image.info.clear()
+        out = io.BytesIO()
+        image.save(out, format=fmt, quality=90)
+        data = out.getvalue()
+        if len(data) > IMAGE_LIMIT:
+            raise ValueError
+        ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}[fmt]
+        return hashlib.sha256(data).hexdigest() + "." + ext, data
+
+
+@lru_cache(maxsize=64)
+def reading_minutes(markdown):
+    """Estimate from rendered text, allowing extra time for pictures and code."""
+    # Tenths of a second: 300 CJK characters or 200 words per minute.
+    ticks = 0
+    for block in MARKDOWN.parse(markdown):
+        if block.type in ("fence", "code_block"):
+            ticks += 30 * sum(bool(line.strip()) for line in block.content.splitlines())
+        for token in block.children or ():
+            if token.type == "image":
+                ticks += 100
+            elif token.type in ("text", "code_inline"):
+                words, characters = re.subn(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]", " ", token.content)
+                ticks += 2 * characters + 3 * len(re.findall(r"\w+", words))
+    return max(1, (ticks + 599) // 600)
+
+
+def article_images(markdown):
+    if "/media/" not in markdown:
+        return set()
+    names = set()
+    for block in MARKDOWN.parse(markdown):
+        for token in block.children or ():
+            if token.type == "image":
+                match = MEDIA_PATH.fullmatch(token.attrGet("src") or "")
+                if match:
+                    names.add(match[1])
+    return names
+
+
+def split_date_query(query):
+    """Extract one standalone publication date and keep the remaining search text."""
+    for token in re.finditer(r"\S+", query):
+        raw = token.group()
+        if re.fullmatch(r"[0-9]{4}年(?:[0-9]{1,2}月(?:[0-9]{1,2}日?)?)?", raw):
+            raw = raw.rstrip("年月日").replace("年", "-").replace("月", "-")
+        if not re.fullmatch(r"[0-9]{4}(?:[-./][0-9]{1,2}){0,2}", raw):
+            continue
+        parts = [int(n) for n in re.split(r"[-./]", raw)]
+        try:
+            start = datetime(*(parts + [1] * (3 - len(parts))), tzinfo=BLOG_TZ)
+        except ValueError:
+            continue
+        days = 1
+        if len(parts) == 1:
+            days = 366 if calendar.isleap(start.year) else 365
+        elif len(parts) == 2:
+            days = calendar.monthrange(start.year, start.month)[1]
+        lower = int(start.timestamp())
+        text = (query[:token.start()] + query[token.end():].lstrip()).strip()
+        return text, (lower, lower + days * 86400)
+    return query, None
+
+
 def create_app(config=None):
     app = Flask(__name__)
+    app.add_template_filter(reading_minutes, "reading_minutes")
     app.config.from_mapping(
         DATABASE=Path(os.environ.get("BLOG_DATA_DIR", ROOT / "data")) / "blog.sqlite3",
         BLOG_NAME=os.environ.get("BLOG_NAME", "博客"),
@@ -162,7 +262,7 @@ def create_app(config=None):
 
     @app.template_filter("date")
     def format_date(timestamp):
-        return datetime.fromtimestamp(timestamp, timezone(timedelta(hours=8))).strftime("%Y.%m.%d")
+        return datetime.fromtimestamp(timestamp, BLOG_TZ).strftime("%Y.%m.%d")
 
     @app.template_filter("category_tone")
     def category_tone(category):
@@ -250,6 +350,10 @@ def create_app(config=None):
     def check_csrf():
         if request.path.startswith(("/admin", API_PREFIX + "/admin")) and not web_admin_available():
             abort(404)
+        if request.endpoint == "upload_image":
+            if not current_admin():
+                abort(403)
+            request.max_content_length = UPLOAD_LIMIT
         if request.endpoint in ("login", "api_login") and request.method == "POST":
             request.max_content_length = LOGIN_BODY_LIMIT
         if request.method == "POST" and not request.path.startswith(API_PREFIX + "/"):
@@ -331,7 +435,7 @@ def create_app(config=None):
             "web_admin_signed_in": available and current_admin() is not None,
         }
 
-    def public_posts(category, page, include_private=False):
+    def public_posts(category, page, include_private=False, query="", include_body=False):
         db = get_db()
         visibility = "(visibility = 'public' AND published_at IS NOT NULL)"
         if include_private:
@@ -344,11 +448,25 @@ def create_app(config=None):
         if category:
             where += " AND category = ?"
             params = (category,)
+        query, publication_range = split_date_query(query)
+        if publication_range:
+            where += """ AND (CASE visibility WHEN 'private' THEN private_published_at
+                              ELSE published_at END) BETWEEN ? AND ?"""
+            lower, upper = publication_range
+            params += (lower, upper - 1)
+        if query:
+            # Literal substring search, including punctuation such as % and _.
+            where += """ AND (instr(lower(title), lower(?)) > 0
+                          OR instr(lower(category), lower(?)) > 0
+                          OR instr(lower(summary), lower(?)) > 0
+                          OR instr(lower(body), lower(?)) > 0)"""
+            params += (query,) * 4
         total = db.execute(f"SELECT count(*) FROM posts {where}", params).fetchone()[0]
         pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
         page = min(page, pages)
         posts = db.execute(
             f"""SELECT id, title, category, summary, visibility, markdown_theme,
+                       {"body," if include_body else ""}
                        CASE visibility WHEN 'private' THEN private_published_at ELSE published_at END AS published_at
                 FROM posts {where}
                 ORDER BY published_at DESC, id DESC LIMIT ? OFFSET ?""",
@@ -360,10 +478,13 @@ def create_app(config=None):
     def home():
         category = request.args.get("category", "")[:30]
         page = max(1, request.args.get("page", 1, type=int))
-        posts, categories, actual_page, pages = public_posts(category, page, include_private=current_admin() is not None)
+        query = request.args.get("q", "").strip()[:100]
+        posts, categories, actual_page, pages = public_posts(
+            category, page, include_private=current_admin() is not None, query=query, include_body=True,
+        )
         if actual_page != page:
             abort(404, "没有这一页文章。")
-        return render_template("home.html", posts=posts, categories=categories, category=category,
+        return render_template("home.html", query=query, posts=posts, categories=categories, category=category,
                                page=page, pages=pages)
 
     def read_post(post_id, public=False):
@@ -538,6 +659,73 @@ def create_app(config=None):
         flash("文章已删除。")
         return redirect(url_for("dashboard"), code=303)
 
+    @app.post("/admin/images")
+    @admin_required
+    def upload_image():
+        upload = request.files.get("image")
+        if not upload or upload.stream.seek(0, io.SEEK_END) > IMAGE_LIMIT:
+            return jsonify(error="请选择不超过 8 MB 的图片。"), 400
+        upload.stream.seek(0)
+        return store_image(upload.stream)
+
+    def store_image(stream):
+        try:
+            name, data = normalize_image(stream)
+        except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+            return jsonify(error="请使用有效的静态 JPG、PNG 或 WebP，最多 2000 万像素。"), 400
+        db = get_db()
+        with db:
+            db.execute("INSERT OR IGNORE INTO images(name, data, created_at) VALUES (?, ?, ?)",
+                       (name, data, int(time.time())))
+        return jsonify(url=url_for("media_image", name=name))
+
+    @app.get("/media/<name>")
+    def media_image(name):
+        db = get_db()
+        if not current_admin() and not db.execute(
+            """SELECT 1 FROM post_images i JOIN posts p ON p.id = i.post_id
+               WHERE i.name = ? AND p.deleted_at IS NULL AND p.visibility = 'public'
+                 AND p.published_at IS NOT NULL LIMIT 1""", (name,),
+        ).fetchone():
+            abort(404)
+        return image_response(name)
+
+    def image_response(name):
+        row = get_db().execute("SELECT data FROM images WHERE name = ?", (name,)).fetchone()
+        if not row:
+            abort(404)
+        response = send_file(io.BytesIO(row["data"]), download_name=name)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.get("/admin/posts/<int:post_id>/export")
+    @admin_required
+    def export_article(post_id):
+        return export_zip(post_id)
+
+    def export_zip(post_id):
+        post = read_post(post_id)
+        if not post:
+            abort(404)
+        markdown = post.pop("body")
+        output = tempfile.SpooledTemporaryFile(max_size=IMAGE_LIMIT)
+        try:
+            with zipfile.ZipFile(output, "w") as archive:
+                for name in sorted(article_images(markdown)):
+                    row = get_db().execute("SELECT data FROM images WHERE name = ?", (name,)).fetchone()
+                    if not row:
+                        abort(409, "文章引用的图片缺失，请检查后重新导出。")
+                    archive.writestr("media/" + name, row["data"])
+                    markdown = markdown.replace("/media/" + name, "media/" + name)
+                archive.writestr("article.md", markdown)
+                archive.writestr("metadata.json", json.dumps(post, ensure_ascii=False, indent=2))
+            output.seek(0)
+            return send_file(output, mimetype="application/zip", as_attachment=True,
+                             download_name=f"article-{post_id}.zip")
+        except Exception:
+            output.close()
+            raise
+
     @app.post("/admin/preview")
     @admin_required
     def preview():
@@ -579,6 +767,7 @@ def create_app(config=None):
     def save_post(post_id, values, action, request_id=None):
         db = get_db()
         now = int(time.time())
+        images = article_images(values["body"])
         fields = tuple(values[field] for field in ("title", "category", "summary", "body"))
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -613,6 +802,11 @@ def create_app(config=None):
                        visibility = ?, published_at = ?, private_published_at = ?, markdown_theme = ? WHERE id = ?""",
                     (*fields, now, visibility, public_at, private_at, theme, post_id),
                 )
+            db.execute("DELETE FROM post_images WHERE post_id = ?", (post_id,))
+            db.executemany(
+                "INSERT INTO post_images(post_id, name) SELECT ?, name FROM images WHERE name = ?",
+                ((post_id, name) for name in images),
+            )
             db.execute(
                 "INSERT OR IGNORE INTO category_colors (category) VALUES (?)",
                 (values["category"],),
@@ -661,15 +855,46 @@ def create_app(config=None):
             return jsonify(error="请重新登录管理员账号。"), 401
         return guarded
 
+    @app.post(API_PREFIX + "/admin/preview")
+    @api_admin_required
+    def api_preview():
+        body = api_payload().get("body")
+        if not isinstance(body, str) or len(body) > 100000:
+            return jsonify(error="正文格式或长度无效。"), 400
+        return jsonify(html=MARKDOWN.render(body), reading_minutes=reading_minutes(body))
+
+    @app.post(API_PREFIX + "/admin/images")
+    @api_admin_required
+    def api_upload_image():
+        request.max_content_length = IMAGE_LIMIT
+        return store_image(io.BytesIO(request.get_data(cache=False)))
+
+    @app.get(API_PREFIX + "/admin/images/<name>")
+    @api_admin_required
+    def api_image(name):
+        return image_response(name)
+
+    @app.get(API_PREFIX + "/admin/posts/<int:post_id>/export")
+    @api_admin_required
+    def api_export(post_id):
+        return export_zip(post_id)
+
     @app.get(API_PREFIX + "/posts")
     def api_feed():
         category = request.args.get("category", "")[:30]
         page = max(1, request.args.get("page", 1, type=int))
-        posts, categories, page, pages = public_posts(category, page)
+        query = request.args.get("q", "").strip()[:100]
+        posts, categories, page, pages = public_posts(category, page, query=query, include_body=True)
+        items = []
+        for row in posts:
+            item = dict(row)
+            item["reading_minutes"] = reading_minutes(item.pop("body"))
+            item["category_tone"] = category_tone(item["category"])
+            items.append(item)
         details = blog_details()
         return jsonify(api="mountain-blog-v1", name=details["blog_name"],
                        description=details["blog_description"],
-                       posts=[dict(post, category_tone=category_tone(post["category"])) for post in posts],
+                       posts=items, query=query,
                        categories=[item["category"] for item in categories], page=page, pages=pages)
 
     @app.get(API_PREFIX + "/posts/<int:post_id>")
@@ -677,12 +902,20 @@ def create_app(config=None):
         post = read_post(post_id, public=True)
         if post is None:
             return jsonify(error="这篇文章尚未发布或已撤回。"), 404
-        return jsonify(article_payload(post))
+        # Include the content itself: multiple edits can share a timestamp.
+        revision = hashlib.sha256(json.dumps(post, sort_keys=True).encode()).hexdigest()
+        if request.if_none_match.contains_weak(revision):
+            response = app.response_class(status=304)
+        else:
+            response = jsonify(article_payload(post))
+        response.set_etag(revision)
+        return response
 
     def article_payload(post):
         details = dict(post)
         details["category_tone"] = category_tone(post["category"])
         details["markdown"] = details.pop("body")
+        details["reading_minutes"] = reading_minutes(details["markdown"])
         details["html"] = MARKDOWN.render(details["markdown"])
         return details
 
@@ -852,7 +1085,7 @@ def main():
         print(f"博客正在监听 http://{args.host}:{args.port}", flush=True)
         # Flask validates the physical peer and Host before honoring raw proxy headers.
         serve(
-            app, host=args.host, port=args.port, max_request_body_size=2 * 1024 * 1024,
+            app, host=args.host, port=args.port, max_request_body_size=UPLOAD_LIMIT,
             clear_untrusted_proxy_headers=False,
         )
 
