@@ -27,11 +27,13 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from PIL import Image, ImageOps
 from waitress import serve
+from werkzeug.datastructures import MultiDict
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
 ROOT = Path(__file__).resolve().parent
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table")
+MOMENT_MD = MarkdownIt("commonmark", {"html": False, "breaks": True}).disable("image")
 MARKDOWN_THEMES = {"github": "GitHub", "vue": "Blue Ice", "pixyll": "Shittori"}
 PAGE_SIZE = 8
 BLOG_TZ = timezone(timedelta(hours=8))
@@ -77,6 +79,29 @@ CREATE TABLE IF NOT EXISTS images (
     data BLOB NOT NULL,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS milestones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    title TEXT NOT NULL,
+    note TEXT NOT NULL,
+    private INTEGER NOT NULL CHECK (private IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS moments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    body TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    private INTEGER NOT NULL,
+    pinned INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS moment_order ON moments(pinned, created_at, id);
+CREATE TABLE IF NOT EXISTS moment_images (
+    moment_id INTEGER NOT NULL REFERENCES moments(id),
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL REFERENCES images(name),
+    PRIMARY KEY (moment_id, position)
+);
+CREATE INDEX IF NOT EXISTS moment_photo ON moment_images(name, moment_id);
 CREATE TABLE IF NOT EXISTS post_images (
     post_id INTEGER NOT NULL REFERENCES posts(id),
     name TEXT NOT NULL REFERENCES images(name),
@@ -380,9 +405,9 @@ def create_app(config=None):
         if request.path.startswith(("/admin", API_PREFIX + "/admin")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Robots-Tag"] = "noindex"
-        elif request.endpoint in ("home", "article", "api_feed", "api_article"):
+        elif request.endpoint in ("home", "moments", "timeline", "article", "api_feed", "api_article"):
             response.headers["Cache-Control"] = "no-store"
-            if request.endpoint in ("home", "article") and current_admin():
+            if request.endpoint in ("home", "moments", "timeline", "article") and current_admin():
                 response.headers["Cache-Control"] = "private, no-store"
                 response.headers["X-Robots-Tag"] = "noindex"
         return response
@@ -679,13 +704,193 @@ def create_app(config=None):
                        (name, data, int(time.time())))
         return jsonify(url=url_for("media_image", name=name))
 
+    @app.get("/timeline")
+    def timeline():
+        kind = request.args.get("kind", "all")
+        if kind not in ("all", "article", "moment", "milestone"):
+            abort(404)
+        entries = timeline_entries(kind, current_admin() is not None)
+        years = {}
+        for entry in entries:
+            date = entry["date"]
+            year = years.setdefault(date.year, {"article": 0, "moment": 0, "milestone": 0, "months": {}})
+            year[entry["kind"]] += 1
+            year["months"].setdefault(date.month, []).append(entry)
+        return render_template("timeline.html", years=years, kind=kind,
+                               today=datetime.now(BLOG_TZ).date().isoformat())
+
+    def timeline_entries(kind, admin, mobile=False):
+        db = get_db()
+        entries = []
+        if kind in ("all", "article"):
+            for row in db.execute("""
+                SELECT id, title, category, visibility = 'private' AS private,
+                       CASE visibility WHEN 'private' THEN private_published_at ELSE published_at END AS stamp
+                FROM posts WHERE deleted_at IS NULL AND (
+                    (visibility = 'public' AND published_at IS NOT NULL) OR
+                    (? AND visibility = 'private' AND private_published_at IS NOT NULL))
+            """, (admin,)):
+                entries.append(dict(row, kind="article", href=url_for("article", post_id=row["id"])))
+        if kind in ("all", "moment"):
+            # Use feed order only to locate a moment, never to sort the archive.
+            moments_by_id = {}
+            rows = db.execute("""
+                SELECT id, body, tag, private, pinned, created_at AS stamp FROM moments
+                WHERE private = 0 OR ? ORDER BY pinned DESC, created_at DESC, id DESC
+            """, (admin,))
+            for index, row in enumerate(rows):
+                key = row["id"]
+                page = index // PAGE_SIZE + 1
+                href = url_for("moments", page=page if page > 1 else None, _anchor=f"moment-{key}")
+                tokens = MOMENT_MD.parseInline(row["body"])[0].children or []
+                title = "".join(" " if t.type.endswith("break") else t.content for t in tokens).strip()
+                item = dict(id=key, kind="moment", stamp=row["stamp"], private=row["private"],
+                            title=title or "图片动态", category=row["tag"], photos=[], href=href)
+                if mobile:
+                    item["pinned"] = row["pinned"]
+                    if admin:
+                        item["body"] = row["body"]
+                moments_by_id[key] = item
+                entries.append(item)
+            for image in db.execute("""
+                SELECT moment_id, name FROM moment_images WHERE position < ? ORDER BY moment_id, position
+            """, (9 if mobile else 3,)):
+                if image["moment_id"] in moments_by_id:
+                    moments_by_id[image["moment_id"]]["photos"].append(image["name"])
+
+        for entry in entries:
+            entry["date"] = datetime.fromtimestamp(entry["stamp"], BLOG_TZ)
+        if kind in ("all", "milestone"):
+            for row in db.execute("SELECT * FROM milestones WHERE private = 0 OR ?", (admin,)):
+                day = datetime.fromisoformat(row["day"]).replace(tzinfo=BLOG_TZ)
+                entries.append(dict(row, kind="milestone", date=day))
+
+        entries.sort(key=lambda e: (e["date"], e["id"], e["kind"]), reverse=True)
+        return entries
+
+    @app.post("/admin/milestones")
+    @admin_required
+    def save_milestone():
+        return write_milestone(request.form)
+
+    def write_milestone(form):
+        key = form.get("id", "")
+        if key and not re.fullmatch(r"[1-9][0-9]{0,17}", key):
+            abort(400)
+        action = form.get("action")
+        db = get_db()
+        with db:
+            if action == "delete" and key:
+                if not db.execute("DELETE FROM milestones WHERE id=?", (key,)).rowcount:
+                    abort(404)
+                key = None
+            elif action == "save":
+                title = form.get("title", "").strip()
+                note = form.get("note", "").strip()
+                day = form.get("day", "")
+                try:
+                    parsed = datetime.strptime(day, "%Y-%m-%d")
+                except ValueError:
+                    abort(400, "请选择有效的日期。")
+                if not title or len(title) > 100 or len(note) > 2000:
+                    abort(400, "标题为 1 至 100 字，说明最多 2000 字。")
+                values = (parsed.date().isoformat(), title, note, int("private" in form))
+                if key:
+                    if not db.execute(
+                        "UPDATE milestones SET day=?, title=?, note=?, private=? WHERE id=?",
+                        (*values, key),
+                    ).rowcount:
+                        abort(404)
+                else:
+                    key = db.execute(
+                        "INSERT INTO milestones(day, title, note, private) VALUES(?,?,?,?)", values,
+                    ).lastrowid
+            else:
+                abort(400)
+        return redirect(url_for("timeline", kind=None if form.get("kind") == "all" else "milestone",
+                                _anchor=f"milestone-{key}" if key else None), code=303)
+
+
+    @app.get("/moments")
+    def moments():
+        db = get_db()
+        tag = request.args.get("tag", "").strip()
+        page = min(1000000, max(1, request.args.get("page", 1, type=int)))
+        rows = db.execute(
+            """SELECT * FROM moments WHERE (private = 0 OR ?) AND (? = '' OR tag = ?)
+               ORDER BY pinned DESC, created_at DESC, id DESC LIMIT ? OFFSET ?""",
+            (current_admin() is not None, tag, tag, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
+        ).fetchall()
+        today = datetime.now(BLOG_TZ).date()
+        items = []
+        for row in rows[:PAGE_SIZE]:
+            stamp = datetime.fromtimestamp(row["created_at"], BLOG_TZ)
+            days = (today - stamp.date()).days
+            label = {0: "今天", 1: "昨天"}.get(days, stamp.strftime(
+                "%m月%d日" if stamp.year == today.year else "%Y.%m.%d"))
+            photos = db.execute(
+                "SELECT name FROM moment_images WHERE moment_id = ? ORDER BY position", (row["id"],)
+            )
+            items.append(dict(row, stamp=stamp, label=label, photos=[p["name"] for p in photos],
+                              html=Markup(MOMENT_MD.renderInline(row["body"]))))
+        return render_template("moments.html", items=items, tag=tag,
+                               next_page=page + 1 if len(rows) > PAGE_SIZE else None)
+
+    @app.post("/admin/moments")
+    @admin_required
+    def save_moment():
+        return write_moment(request.form)
+
+    def write_moment(form):
+        db = get_db()
+        key = form.get("id", "")
+        if key and (not key.isascii() or not key.isdigit() or len(key) > 18):
+            abort(400)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if key and not db.execute("SELECT 1 FROM moments WHERE id = ?", (key,)).fetchone():
+                abort(404)
+            action = form.get("action")
+            if action in ("pin", "unpin"):
+                if not key:
+                    abort(400)
+                db.execute("UPDATE moments SET pinned=? WHERE id=?", (int(action == "pin"), key))
+                return redirect(url_for("moments"))
+            if key:
+                db.execute("DELETE FROM moment_images WHERE moment_id = ?", (key,))
+            if action == "delete":
+                db.execute("DELETE FROM moments WHERE id = ?", (key,))
+            else:
+                body = form.get("body", "").strip()
+                tag = form.get("tag", "").strip().lstrip("#")
+                photos = form.getlist("photo")
+                if (not body and not photos) or len(photos) > 9 or len(body) > 3000 or len(tag) > 24:
+                    abort(400, "请填写内容或添加图片，最多 3000 字、9 张图片。")
+                values = (body, tag, int("private" in form), int("pinned" in form))
+                if key:
+                    db.execute("UPDATE moments SET body=?, tag=?, private=?, pinned=? WHERE id=?",
+                               (*values, key))
+                else:
+                    key = db.execute(
+                        "INSERT INTO moments(body,tag,private,pinned,created_at) VALUES(?,?,?,?,?)",
+                        (*values, int(time.time())),
+                    ).lastrowid
+                for index, name in enumerate(photos):
+                    if not db.execute("SELECT 1 FROM images WHERE name=?", (name,)).fetchone():
+                        abort(400, "图片不存在，请重新上传。")
+                    db.execute("INSERT INTO moment_images VALUES(?,?,?)", (key, index, name))
+        return redirect(url_for("moments"))
+
+
     @app.get("/media/<name>")
     def media_image(name):
         db = get_db()
         if not current_admin() and not db.execute(
             """SELECT 1 FROM post_images i JOIN posts p ON p.id = i.post_id
                WHERE i.name = ? AND p.deleted_at IS NULL AND p.visibility = 'public'
-                 AND p.published_at IS NOT NULL LIMIT 1""", (name,),
+                 AND p.published_at IS NOT NULL
+               UNION ALL SELECT 1 FROM moment_images i JOIN moments m ON m.id = i.moment_id
+               WHERE i.name = ? AND m.private = 0 LIMIT 1""", (name, name),
         ).fetchone():
             abort(404)
         return image_response(name)
@@ -854,6 +1059,39 @@ def create_app(config=None):
                     return view(*args, **kwargs)
             return jsonify(error="请重新登录管理员账号。"), 401
         return guarded
+
+    def mobile_timeline(admin):
+        entries = timeline_entries("all", admin, mobile=True)
+        for item in entries:
+            item["date"] = item["date"].isoformat()
+            item.pop("href", None)
+        result = jsonify(entries=entries)
+        result.headers["Cache-Control"] = "private, no-store"
+        return result
+
+    @app.get(API_PREFIX + "/timeline")
+    def api_timeline():
+        return mobile_timeline(False)
+
+    @app.route(API_PREFIX + "/admin/timeline", methods=["GET", "POST"])
+    @api_admin_required
+    def api_admin_timeline():
+        if request.method == "GET":
+            return mobile_timeline(True)
+        data = api_payload()
+        photos = data.pop("photo", [])
+        kind = data.pop("kind", None)
+        if (kind not in ("moment", "milestone") or data.get("action") not in ("save", "delete")
+                or not all(isinstance(value, str) for value in data.values())
+                or not isinstance(photos, list) or not all(isinstance(name, str) for name in photos)):
+            abort(400)
+        form = MultiDict(data)
+        form.setlist("photo", photos)
+        if kind == "moment":
+            write_moment(form)
+        else:
+            write_milestone(form)
+        return jsonify(saved=True)
 
     @app.post(API_PREFIX + "/admin/preview")
     @api_admin_required

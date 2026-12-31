@@ -10,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ui/console_ui.dart';
 import 'blog_api.dart';
+import 'blog_admin_api.dart';
+import 'blog_timeline.dart';
 import 'blog_scroll_page.dart';
 import 'blog_reading_cache.dart';
 import 'blog_markdown_theme.dart';
@@ -22,6 +24,7 @@ class BlogPostsPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.refresh,
+    this.adminClient,
     this.readingCache,
     this.onEdit,
     this.markdownTheme = BlogMarkdownTheme.github,
@@ -29,6 +32,7 @@ class BlogPostsPage extends StatefulWidget {
 
   final BlogApi api;
   final Listenable refresh;
+  final BlogAdminClient? Function()? adminClient;
   final BlogMarkdownTheme markdownTheme;
   final BlogReadingCache? readingCache;
   final Future<bool?> Function(BuildContext, int)? onEdit;
@@ -38,6 +42,7 @@ class BlogPostsPage extends StatefulWidget {
 }
 
 class _BlogPostsPageState extends State<BlogPostsPage> {
+  var _tab = 0;
   var _page = 1;
   String _query = '';
   final _search = TextEditingController();
@@ -111,7 +116,7 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
   Widget build(BuildContext context) => Column(
     children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsetsDirectional.only(start: 20, end: 8),
         child: Row(
           children: [
             Expanded(
@@ -137,30 +142,88 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
                         ),
                         onSubmitted: (_) => _submitSearch(),
                       )
-                    : Text(
-                        '文章',
-                        style: Theme.of(context).textTheme.titleMedium,
+                    : Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final (i, label) in [
+                                '文章',
+                                '动态',
+                                '时间线',
+                              ].indexed)
+                                InkWell(
+                                  onTap: () => setState(() => _tab = i),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      right: 18,
+                                      top: 12,
+                                      bottom: 12,
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: _tab == i
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            color: _tab == i
+                                                ? null
+                                                : context.muted,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
               ),
             ),
-            IconButton(
-              tooltip: _searching ? '取消搜索' : '搜索文章',
-              icon: Icon(_searching ? Icons.close : Icons.search),
-              onPressed: () {
-                setState(() => _searching = !_searching);
-                if (!_searching) {
-                  _search.clear();
-                  if (_query.isNotEmpty) {
-                    _query = '';
-                    _show(1);
+            if (_tab == 0)
+              IconButton(
+                tooltip: _searching ? '取消搜索' : '搜索文章',
+                icon: Icon(_searching ? Icons.close : Icons.search),
+                onPressed: () {
+                  setState(() => _searching = !_searching);
+                  if (!_searching) {
+                    _search.clear();
+                    if (_query.isNotEmpty) {
+                      _query = '';
+                      _show(1);
+                    }
                   }
-                }
-              },
-            ),
+                },
+              ),
           ],
         ),
       ),
-      Expanded(child: _list()),
+      Expanded(
+        child: _tab == 0
+            ? _list()
+            : BlogTimeline(
+                moments: _tab == 1,
+                api: widget.api,
+                adminClient: widget.adminClient,
+                refresh: widget.refresh,
+                openArticle: (post, client) async {
+                  if (client == null) return _openArticle(post, offline: false);
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => BlogArticlePage.authenticated(
+                        api: widget.api,
+                        post: post,
+                        loadImage: client.image,
+                        markdownTheme: widget.markdownTheme,
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
     ],
   );
 
@@ -590,6 +653,7 @@ class _ArticlePageState extends State<BlogArticlePage> {
     return Scaffold(
       backgroundColor: theme.background(context),
       appBar: AppBar(
+        centerTitle: false,
         title: const Text('文章'),
         actions: [
           IconButton(
@@ -666,24 +730,19 @@ class _ArticlePageState extends State<BlogArticlePage> {
         const SizedBox(height: 12),
         SelectableText(
           post.title,
-          textAlign: theme == BlogMarkdownTheme.github
-              ? TextAlign.start
-              : TextAlign.center,
+          textAlign: TextAlign.start,
           style: theme.heading(context, 1),
         ),
         if (theme == BlogMarkdownTheme.vue)
-          Center(
+          Align(
+            alignment: AlignmentDirectional.centerStart,
             child: Container(
-              width: 108,
+              width: 64,
               height: 2,
               margin: const EdgeInsets.only(top: 10),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    theme.accent(context),
-                    Colors.transparent,
-                  ],
+                  colors: [theme.accent(context), Colors.transparent],
                 ),
               ),
             ),

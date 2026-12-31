@@ -11,13 +11,30 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='markdown-themes.css') }}">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  {% if request.endpoint == 'moments' %}<link rel="stylesheet" href="{{ url_for('static', filename='moments.css') }}">{% endif %}
+  {% if request.endpoint == 'timeline' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='timeline.css') }}">
+    <script defer src="{{ url_for('static', filename='timeline.js') }}"></script>
+  {% endif %}
+  {% set floating_menu = request.endpoint in ('home', 'moments', 'timeline', 'article') %}
+  {% if floating_menu %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='floating_menu.css') }}">
+    <script defer src="{{ url_for('static', filename='floating_menu.js') }}"></script>
+  {% endif %}
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
-<body{% if request.endpoint in ('login', 'site_settings') %} class="admin-theme"{% elif request.endpoint in ('home', 'article') %} class="reader-theme"{% endif %}>
+<body{% if request.endpoint in ('login', 'site_settings') %} class="admin-theme"{% elif request.endpoint in ('home', 'moments', 'timeline', 'article') %} class="reader-theme"{% endif %}>
   <header class="site-header{% if request.endpoint == 'article' %} reader-article-header{% endif %}">
     <div class="shell header-inner">
+      {% if request.endpoint in ('home', 'moments', 'timeline') %}
+        <nav class="feed-nav" aria-label="博客内容">
+          {% for endpoint, label in [('home','文章'), ('moments','动态'), ('timeline','时间线')] %}
+            {% if request.endpoint == endpoint %}<h1 class="brand"><a aria-current="page" href="{{ url_for(endpoint) }}">{{ label }}</a></h1>
+            {% else %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% endif %}
+          {% endfor %}
+        </nav>
+      {% endif %}
       {% if request.endpoint == 'home' %}
-        <h1 class="brand"><a href="{{ url_for('home') }}">文章</a></h1>
         <button class="search-toggle" type="button" aria-controls="article-search" aria-label="展开搜索" hidden>
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>
@@ -41,28 +58,14 @@
         <script src="{{ url_for('static', filename='search.js') }}" defer></script>
       {% elif request.endpoint == 'article' %}
         <a class="reader-icon-link" href="{{ url_for('home', _anchor='articles') }}" aria-label="返回文章列表" title="返回文章列表"><span class="reader-back-icon" aria-hidden="true"></span></a>
-      {% else %}
+      {% elif request.endpoint not in ('moments','timeline') %}
         <a class="brand" href="{{ url_for('home') }}">{{ blog_name }}</a>
       {% endif %}
       <nav class="site-nav" aria-label="主导航">
-        <button id="theme-toggle" class="theme-toggle" type="button" hidden>
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="moon" d="M20.5 14A9 9 0 0 1 10 3.5 8.7 8.7 0 1 0 20.5 14Z"/>
-            <g class="sun">
-              <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
-            </g>
-          </svg>
-        </button>
+        {% if not floating_menu %}{% include "theme_toggle.html" %}{% endif %}
         {% if request.endpoint in ('login', 'site_settings') %}
           <a class="nav-admin" href="{{ url_for('home') }}">返回博客 <span aria-hidden="true">↗</span></a>
         {% elif request.endpoint not in ('dashboard', 'editor') %}
-          {% if request.endpoint == 'article' %}
-            <button type="button" class="reader-icon-link toc-toggle" id="toc-toggle" aria-label="文章目录" title="文章目录" aria-expanded="false" aria-controls="article-toc" hidden><span class="reader-toc-icon" aria-hidden="true"></span></button>
-            {% if web_admin_signed_in and post is defined %}
-              <a class="reader-icon-link" href="{{ url_for('editor', post_id=post.id) }}" aria-label="编辑文章" title="编辑文章"><span class="reader-edit-icon" aria-hidden="true"></span></a>
-            {% endif %}
-          {% endif %}
           {% if web_admin_signed_in %}
             <a class="nav-admin reader-login reader-account" href="{{ url_for('dashboard') }}" aria-label="管理后台" title="管理后台"><span class="login-icon" aria-hidden="true"></span>管理</a>
           {% elif web_admin_available %}
@@ -84,6 +87,7 @@
       </div>
     {% endif %}
   </main>
+  {% if floating_menu %}{% include "floating_menu.html" %}{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

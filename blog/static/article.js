@@ -34,8 +34,11 @@
   function setOpen(open, restoreFocus = false) {
     panel.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
-    if (open) updateCurrent();
-    if (restoreFocus) button.focus();
+    if (open) {
+      updateCurrent();
+      close.focus({preventScroll:true});
+    }
+    if (restoreFocus) document.getElementById('quick-toggle').focus({preventScroll:true});
   }
 
   button.hidden = false;

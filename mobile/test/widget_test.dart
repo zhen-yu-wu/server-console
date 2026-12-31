@@ -127,6 +127,21 @@ class _TestBlogApi extends BlogApi {
   const _TestBlogApi(super.site);
 
   @override
+  Future<List<BlogEntry>> timeline() async => [
+    for (final (kind, title) in const [
+      ('moment', '动态正文'),
+      ('milestone', '博客上线'),
+      ('article', '一篇测试文章'),
+    ])
+      BlogEntry({
+        'kind': kind,
+        'title': title,
+        'id': 1,
+        'date': '2026-12-01T00:00:00+08:00',
+      }),
+  ];
+
+  @override
   Future<({List<BlogPost> posts, int pages})> feed({
     int page = 1,
     String query = '',
@@ -315,6 +330,10 @@ void main() {
       final text = tester.widget<SelectableText>(
         find.widgetWithText(SelectableText, '主题正文'),
       );
+      final title = tester.widget<SelectableText>(
+        find.widgetWithText(SelectableText, '阅读主题'),
+      );
+      expect(title.textAlign, TextAlign.start);
       heights.add(text.style?.height);
       expect(find.byType(Table), findsOneWidget);
       expect(find.text('单元格'), findsOneWidget);
@@ -324,7 +343,11 @@ void main() {
     restored.dispose();
   });
 
-  testWidgets('blog search opens, submits a date and closes', (tester) async {
+  testWidgets('blog tabs and milestone filter work at narrow widths', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final refresh = ChangeNotifier();
     addTearDown(refresh.dispose);
     await tester.pumpWidget(
@@ -338,6 +361,38 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('动态'));
+    await tester.pumpAndSettle();
+    expect(find.text('动态正文'), findsOneWidget);
+    await tester.tap(find.text('时间线'));
+    await tester.pumpAndSettle();
+    expect(find.text('博客上线'), findsOneWidget);
+    await tester.tap(find.text('重要事项'));
+    await tester.pumpAndSettle();
+    expect(find.text('动态正文'), findsNothing);
+    expect(find.text('博客上线'), findsOneWidget);
+    await tester.tap(find.text('2026 年 12 月'));
+    await tester.pumpAndSettle();
+    expect(find.text('博客上线'), findsNothing);
+  });
+
+  testWidgets('blog search opens, submits a date and closes', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final refresh = ChangeNotifier();
+    addTearDown(refresh.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlogPostsPage(
+            api: _TestBlogApi(Uri.parse('https://blog.example.test/')),
+            refresh: refresh,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('文章')).dx, 20);
     expect(find.text('约 3 分钟'), findsOneWidget);
     await tester.tap(find.byTooltip('搜索文章'));
     await tester.pumpAndSettle();
@@ -347,6 +402,7 @@ void main() {
     await tester.tap(find.byTooltip('取消搜索'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
+    expect(tester.getTopLeft(find.text('文章')).dx, 20);
   });
 
   testWidgets(

@@ -101,6 +101,9 @@ class BlogApi {
     );
   }
 
+  Future<List<BlogEntry>> timeline() async =>
+      BlogEntry.decode(await _get(_endpoint('timeline')));
+
   Future<BlogPost> article(int id) async =>
       BlogPost(await _get(_endpoint('posts/$id')));
 
@@ -150,4 +153,26 @@ class BlogApi {
       client.close(force: true);
     }
   }
+}
+
+class BlogEntry {
+  BlogEntry(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      kind = json['kind'] as String,
+      date = DateTime.parse((json['date'] as String).split('+').first),
+      title = json['title'] as String,
+      note = (json['note'] ?? json['body'] ?? '') as String,
+      category = json['category'] as String? ?? '',
+      photos = (json['photos'] as List? ?? []).cast<String>(),
+      pinned = json['pinned'] == 1,
+      isPrivate = json['private'] == 1;
+  final int id;
+  final String kind, title, note, category;
+  final DateTime date;
+  final List<String> photos;
+  final bool pinned, isPrivate;
+  static List<BlogEntry> decode(Map<String, dynamic> json) =>
+      (json['entries'] as List)
+          .map((e) => BlogEntry(e as Map<String, dynamic>))
+          .toList();
 }

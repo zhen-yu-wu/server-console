@@ -125,8 +125,10 @@ AppModule blogModule(
                       if (address != null) await _openBrowser(context, address);
                     case _BlogAction.admin:
                       await openAdmin(context);
+                      refresh.value++;
                     case _BlogAction.write:
                       await openAdmin(context, write: true);
+                      refresh.value++;
                     case _BlogAction.deploy:
                       if (deployment != null) {
                         await showBlogDeployment(
@@ -167,6 +169,7 @@ AppModule blogModule(
           return BlogPostsPage(
             key: ValueKey(address),
             api: api(address),
+            adminClient: () => adminApi?.call(context, selected),
             refresh: refresh,
             readingCache: readingCache,
             markdownTheme: selected.markdownTheme,

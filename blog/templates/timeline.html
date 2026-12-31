@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}时间线 · {{ blog_name }}{% endblock %}
+{% block main %}
+<section class="shell archive history" aria-label="时间线">
+  <div class="history-tools">
+    <nav aria-label="内容类型">
+      {% for key, label in [('all','全部'),('article','文章'),('moment','动态'),('milestone','重要事项')] %}
+        <a href="{{ url_for('timeline', kind=key if key != 'all' else none) }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% if years %}
+      <button type="button" data-jump aria-haspopup="dialog" aria-label="按时间跳转"><span>按时间跳转</span>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+    {% endif %}
+  </div>
+  {% if web_admin_signed_in and kind == 'milestone' %}
+    <button type="button" class="new-milestone" aria-haspopup="dialog" data-new-milestone>＋ 添加重要事项</button>
+  {% endif %}
+  {% for year, group in years.items() %}
+    <section class="history-year" id="year-{{ year }}">
+      <header>
+        <h2>{{ year }}</h2>
+        {% if group.article %}<span>{{ group.article }} 篇文章</span>{% endif %}
+        {% if group.moment %}<span>{{ group.moment }} 条动态</span>{% endif %}
+        {% if group.milestone %}<span>{{ group.milestone }} 件重要事项</span>{% endif %}
+      </header>
+      {% for month, entries in group.months.items() %}
+        <details open id="month-{{ year }}-{{ month }}">
+          <summary>{{ month }} 月</summary>
+          <ol>
+            {% for entry in entries %}
+              {% if entry.kind == 'milestone' %}
+              <li class="milestone" id="milestone-{{ entry.id }}">
+                <div class="milestone-row">
+                  <time datetime="{{ entry.day }}">{{ entry.date.strftime('%d') }} 日</time>
+                  <div>
+                    <div class="history-meta">
+                      重要事项{% if entry.private %}<span>仅自己可见</span>{% endif %}
+                      {% if web_admin_signed_in %}
+                        <button type="button" data-edit-milestone="{{ entry.id }}" data-private="{{ entry.private }}" aria-haspopup="dialog">编辑</button>
+                      {% endif %}
+                    </div>
+                    <div class="history-title">{{ entry.title }}</div>
+                    {% if entry.note %}<p class="milestone-note">{{ entry.note }}</p>{% endif %}
+                  </div>
+                </div>
+              </li>
+              {% else %}
+              <li class="{{ 'published' if entry.kind == 'article' else 'snapshot' }}">
+                <a href="{{ entry.href }}">
+                  <time datetime="{{ entry.date.isoformat() }}" title="{{ entry.date.strftime('%Y-%m-%d %H:%M') }}">{{ entry.date.strftime('%d') }} 日</time>
+                  <div>
+                    <div class="history-meta">
+                      {{ '文章' if entry.kind == 'article' else '动态' }}
+                      {% if entry.category %}<span>{{ '' if entry.kind == 'article' else '#' }}{{ entry.category }}</span>{% endif %}
+                      {% if entry.private %}<span>仅自己可见</span>{% endif %}
+                    </div>
+                    <div class="history-title">{{ entry.title }}</div>
+                    {% if entry.photos %}
+                      <div class="history-images">
+                        {% for name in entry.photos %}
+                          <img loading="lazy" decoding="async" alt="" src="{{ url_for('media_image', name=name) }}">
+                        {% endfor %}
+                      </div>
+                    {% endif %}
+                  </div>
+                </a>
+              </li>
+              {% endif %}
+            {% endfor %}
+          </ol>
+        </details>
+      {% endfor %}
+    </section>
+  {% else %}
+    <p class="empty">暂时没有{{ '文章' if kind == 'article' else '动态' if kind == 'moment' else '重要事项' if kind == 'milestone' else '记录' }}</p>
+  {% endfor %}
+</section>
+{% if years %}
+<dialog id="history-jump" aria-labelledby="jump-title">
+  <header><h2 id="jump-title">时间导航</h2><form method="dialog"><button aria-label="关闭">×</button></form></header>
+  {% for year, group in years.items() %}
+    <div>
+      <a href="#year-{{ year }}">{{ year }}</a>
+      {% for month in group.months %}<a href="#month-{{ year }}-{{ month }}">{{ month }} 月</a>{% endfor %}
+    </div>
+  {% endfor %}
+</dialog>
+{% endif %}
+{% if web_admin_signed_in %}
+<dialog id="milestone-editor" aria-labelledby="milestone-heading">
+  <form method="post" action="{{ url_for('save_milestone') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="id">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <header><h2 id="milestone-heading">添加重要事项</h2><button type="button" aria-label="关闭">×</button></header>
+    <label>日期<input type="date" name="day" value="{{ today }}" required></label>
+    <label>标题<input name="title" placeholder="例如，博客正式上线" required maxlength="100" pattern=".*\S.*"></label>
+    <label>说明（选填）<textarea name="note" rows="4" placeholder="记录这次更新的内容…" maxlength="2000"></textarea></label>
+    <footer>
+      <label><input type="checkbox" name="private"> 仅自己可见</label>
+      <button name="action" value="save">保存</button>
+      <button name="action" value="delete" formnovalidate hidden>删除</button>
+    </footer>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

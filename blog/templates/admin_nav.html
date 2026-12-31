@@ -3,6 +3,7 @@
   <a class="filter{% if request.endpoint == 'dashboard' %} active{% endif %}"
      {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}
      href="{{ url_for('dashboard') }}">文章管理</a>
+  <a class="filter" href="{{ url_for('moments') }}">动态管理</a>
   <a class="filter{% if request.endpoint == 'site_settings' %} active{% endif %}"
      {% if request.endpoint == 'site_settings' %}aria-current="page"{% endif %}
      href="{{ url_for('site_settings') }}">站点设置</a>

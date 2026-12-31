@@ -321,6 +321,13 @@ cat "$release/port"
   Future<Uint8List> image(String name) async =>
       (await _request('images/$name', binary: true))['bytes'] as Uint8List;
 
+  Future<List<BlogEntry>> timeline() async =>
+      BlogEntry.decode(await _request('timeline'));
+
+  Future<void> saveEntry(Map<String, dynamic> data) async {
+    await _request('timeline', data: data);
+  }
+
   Future<Map<String, dynamic>> _request(
     String path, {
     Uri? root,
