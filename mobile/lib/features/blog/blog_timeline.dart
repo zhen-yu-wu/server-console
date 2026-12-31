@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../../core/ui/console_ui.dart';
 import 'blog_api.dart';
 import 'blog_admin_api.dart';
 import 'blog_scroll_page.dart';
+import 'blog_quick_menu.dart';
 
 class BlogTimeline extends StatefulWidget {
   const BlogTimeline({
@@ -55,7 +57,13 @@ class _TimelineState extends State<BlogTimeline> {
     super.dispose();
   }
 
-  void reload() => setState(() => entries = load());
+  void reload() {
+    final request = load();
+    setState(() {
+      entries = request;
+    });
+  }
+
   Future<List<BlogEntry>> load() async {
     final current = ++requestNumber;
     final client = widget.adminClient?.call();
@@ -75,11 +83,16 @@ class _TimelineState extends State<BlogTimeline> {
   Future<void> edit(String kind, [BlogEntry? entry]) async {
     final api = admin;
     if (api == null) return;
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _EntryEditor(api: api, kind: kind, entry: entry),
-    );
+    final editor = _EntryEditor(api: api, kind: kind, entry: entry);
+    final changed = kind == 'moment'
+        ? await Navigator.of(context).push<bool>(
+            MaterialPageRoute(fullscreenDialog: true, builder: (_) => editor),
+          )
+        : await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => editor,
+          );
     if (mounted && changed == true) {
       filter = '全部';
       year = 0;
@@ -198,7 +211,10 @@ class _TimelineState extends State<BlogTimeline> {
             if (admin != null && (moment || milestone))
               IconButton(
                 tooltip: '编辑',
-                onPressed: () => edit(item.kind, item),
+                onPressed: () {
+                  if (full && !widget.moments) Navigator.of(context).pop();
+                  edit(item.kind, item);
+                },
                 icon: const Icon(Icons.edit_outlined, size: 17),
               ),
           ],
@@ -337,128 +353,137 @@ class _TimelineState extends State<BlogTimeline> {
         previous = month;
         if (widget.moments || !collapsed.contains(month)) rows.add(e);
       }
-      return Column(
-        children: [
-          if (!widget.moments || admin != null)
-            Row(
-              children: [
-                Expanded(
-                  child: widget.moments
-                      ? const SizedBox.shrink()
-                      : SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Row(
-                            children: [
-                              for (final label in filters.keys)
-                                TextButton(
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 40),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    foregroundColor: filter == label
-                                        ? context.accent
-                                        : context.muted,
-                                    backgroundColor: filter == label
-                                        ? context.tint(context.accent)
-                                        : null,
-                                  ),
-                                  onPressed: () => setState(() {
-                                    filter = label;
-                                    collapsed.clear();
-                                  }),
-                                  child: Text(label),
-                                ),
-                            ],
-                          ),
-                        ),
-                ),
-                if (!widget.moments && years.length > 1)
-                  PopupMenuButton<int>(
-                    tooltip: '选择年份',
-                    icon: const Icon(Icons.calendar_today_outlined, size: 19),
-                    onSelected: (value) => setState(() {
-                      year = value;
-                      collapsed.clear();
-                    }),
-                    itemBuilder: (_) => [
-                      for (final y in [0, ...years])
-                        CheckedPopupMenuItem(
-                          value: y,
-                          checked: year == y,
-                          child: Text(y == 0 ? '全部年份' : '$y 年'),
-                        ),
-                    ],
-                  ),
-                if (admin != null)
-                  IconButton(
-                    tooltip: widget.moments ? '发布动态' : '添加重要事项',
-                    icon: const Icon(Icons.add_rounded),
-                    onPressed: () =>
-                        edit(widget.moments ? 'moment' : 'milestone'),
-                  ),
-              ],
+      return BlogQuickMenu(
+        key: ValueKey(widget.moments),
+        actions: [
+          if (admin != null)
+            BlogShortcut(
+              widget.moments ? '发布动态' : '添加重要事项',
+              widget.moments ? Icons.edit_outlined : Icons.add_rounded,
+              () => edit(widget.moments ? 'moment' : 'milestone'),
             ),
-          Expanded(
-            child: rows.isEmpty
-                ? Center(child: Text(widget.moments ? '暂无动态' : '暂无记录'))
-                : BlogScrollPage.scrollable(
-                    child: ListView.builder(
-                      key: ValueKey((widget.moments, filter, year)),
-                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
-                      itemCount: rows.length,
-                      itemBuilder: (_, i) {
-                        final row = rows[i];
-                        if (row is String) {
-                          return InkWell(
-                            onTap: () => setState(() {
-                              if (!collapsed.remove(row)) collapsed.add(row);
-                            }),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    row,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.bold,
+          if (!widget.moments && years.length > 1)
+            BlogShortcut('选择年份', Icons.calendar_today_outlined, () async {
+              final chosen = await showDialog<int>(
+                context: context,
+                builder: (ctx) => SimpleDialog(
+                  title: const Text('选择年份'),
+                  children: [
+                    for (final y in [0, ...years])
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(ctx, y),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(y == 0 ? '全部年份' : '$y 年')),
+                            if (year == y) const Icon(Icons.check_rounded),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              );
+              if (mounted && chosen != null) {
+                setState(() {
+                  year = chosen;
+                  collapsed.clear();
+                });
+              }
+            }),
+          if (widget.moments)
+            BlogShortcut('刷新动态', Icons.refresh_rounded, reload),
+        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!widget.moments)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    for (final label in filters.keys)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          foregroundColor: filter == label
+                              ? context.accent
+                              : context.muted,
+                          backgroundColor: filter == label
+                              ? context.tint(context.accent)
+                              : null,
+                        ),
+                        onPressed: () => setState(() {
+                          filter = label;
+                          collapsed.clear();
+                        }),
+                        child: Text(label),
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(child: Text(widget.moments ? '暂无动态' : '暂无记录'))
+                  : BlogScrollPage.scrollable(
+                      child: ListView.builder(
+                        key: ValueKey((widget.moments, filter, year)),
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 92),
+                        itemCount: rows.length,
+                        itemBuilder: (_, i) {
+                          final row = rows[i];
+                          if (row is String) {
+                            return InkWell(
+                              onTap: () => setState(() {
+                                if (!collapsed.remove(row)) collapsed.add(row);
+                              }),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      row,
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                  ),
-                                  Icon(
-                                    collapsed.contains(row)
-                                        ? Icons.expand_more
-                                        : Icons.expand_less,
-                                  ),
-                                ],
+                                    Icon(
+                                      collapsed.contains(row)
+                                          ? Icons.expand_more
+                                          : Icons.expand_less,
+                                    ),
+                                  ],
+                                ),
                               ),
+                            );
+                          }
+                          final item = row as BlogEntry;
+                          return InkWell(
+                            onTap: widget.moments || item.kind == 'milestone'
+                                ? null
+                                : () => open(item),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: context.rule,
+                                    width: .5,
+                                  ),
+                                ),
+                              ),
+                              child: record(item, widget.moments),
                             ),
                           );
-                        }
-                        final item = row as BlogEntry;
-                        return InkWell(
-                          onTap: widget.moments || item.kind == 'milestone'
-                              ? null
-                              : () => open(item),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: context.rule,
-                                  width: .5,
-                                ),
-                              ),
-                            ),
-                            child: record(item, widget.moments),
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       );
     },
   );
@@ -487,6 +512,7 @@ class _EditorState extends State<_EntryEditor> {
   String? error;
   @override
   void dispose() {
+    tagFocus.dispose();
     title.dispose();
     note.dispose();
     super.dispose();
@@ -540,7 +566,7 @@ class _EditorState extends State<_EntryEditor> {
         if (moment) ...{
           'tag': title.text,
           'body': note.text,
-          'photo': photos,
+          'photo': List.of(photos),
           if (pinned) 'pinned': '1',
         } else ...{
           'day': _day(day),
@@ -552,149 +578,352 @@ class _EditorState extends State<_EntryEditor> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      title: Text(
-        moment
-            ? (widget.entry == null ? '发布动态' : '编辑动态')
-            : (widget.entry == null ? '添加重要事项' : '编辑重要事项'),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!moment) ...[
-              TextButton.icon(
-                icon: const Icon(Icons.calendar_today_outlined),
-                label: Text(_day(day)),
-                onPressed: busy
-                    ? null
-                    : () async {
-                        final value = await showDatePicker(
-                          context: context,
-                          initialDate: day,
-                          firstDate: DateTime(1),
-                          lastDate: DateTime(9999, 12, 31),
-                        );
-                        if (mounted && value != null) {
-                          setState(() => day = value);
-                        }
-                      },
-              ),
-              TextField(
-                controller: title,
-                maxLength: 100,
-                decoration: const InputDecoration(labelText: '标题'),
-              ),
-            ],
-            TextField(
-              controller: note,
-              minLines: 3,
-              maxLines: 6,
-              maxLength: moment ? 3000 : 2000,
-              decoration: InputDecoration(
-                hintText: moment ? '记录这一刻…' : '说明（选填）',
-              ),
+  final tagFocus = FocusNode();
+  final previews = <String, Future<Uint8List>>{};
+  bool get changed =>
+      note.text != (widget.entry?.note ?? '') ||
+      title.text != (widget.entry?.category ?? '') ||
+      private != (widget.entry?.isPrivate ?? false) ||
+      pinned != (widget.entry?.pinned ?? false) ||
+      !listEquals(photos, widget.entry?.photos ?? const <String>[]);
+
+  Future<void> addImage() async {
+    FocusScope.of(context).unfocus();
+    await run(() async {
+      final bytes = await const MethodChannel('server_console/blog_files')
+          .invokeMethod<Uint8List>('pickImage');
+      if (bytes == null || !mounted) return;
+      final name = (await widget.api.uploadImage(bytes)).split('/').last;
+      previews[name] = Future.value(bytes);
+      photos.add(name);
+    });
+  }
+
+  Widget photoTile(int index) {
+    final name = photos[index];
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: FutureBuilder<Uint8List>(
+            key: ValueKey(name),
+            future: previews.putIfAbsent(name, () => widget.api.image(name)),
+            builder: (_, s) => s.hasData
+                ? Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 400)
+                : ColoredBox(
+                    color: context.tint(context.muted),
+                    child: Icon(
+                      s.hasError
+                          ? Icons.broken_image_outlined
+                          : Icons.image_outlined,
+                    ),
+                  ),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: 0,
+          child: IconButton(
+            tooltip: '移除第${index + 1}张图片',
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    photos.removeAt(index);
+                    if (!photos.contains(name)) previews.remove(name);
+                  }),
+            icon: const CircleAvatar(
+              radius: 12,
+              backgroundColor: Colors.black54,
+              child: Icon(Icons.close, size: 16, color: Colors.white),
             ),
-            if (moment) ...[
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (int i = 0; i < photos.length; i++)
-                    InkWell(
-                      onTap: busy
-                          ? null
-                          : () => setState(() => photos.removeAt(i)),
-                      child: Stack(
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget momentPage(BuildContext context) {
+    final editing = widget.entry != null;
+    return Scaffold(
+      backgroundColor: context.paper,
+      appBar: AppBar(
+        backgroundColor: context.paper,
+        centerTitle: false,
+        title: Text(
+          editing ? '编辑动态' : '发布动态',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        actions: [
+          if (editing)
+            PopupMenuButton<String>(
+              enabled: !busy,
+              tooltip: '动态操作',
+              onSelected: (_) => save(delete: true),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'delete', child: Text('删除动态')),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: busy ? null : () => save(),
+              child: Text(editing ? '保存' : '发布'),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 6,
+                ),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: context.colors.error),
+                ),
+              ),
+            Expanded(
+              child: BlogQuickMenu(
+                enabled: !busy,
+                allowTheme: false,
+                actions: [
+                  if (photos.length < 9)
+                    BlogShortcut(
+                      '添加图片',
+                      Icons.add_photo_alternate_outlined,
+                      addImage,
+                    ),
+                  BlogShortcut(
+                    '填写标签',
+                    Icons.tag,
+                    () => tagFocus.requestFocus(),
+                  ),
+                ],
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox.square(
-                            dimension: 60,
-                            child: FutureBuilder<Uint8List>(
-                              future: widget.api.image(photos[i]),
-                              builder: (_, s) => s.hasData
-                                  ? Image.memory(s.data!, fit: BoxFit.cover)
-                                  : const Icon(Icons.image_outlined),
+                          TextField(
+                            controller: note,
+                            readOnly: busy,
+                            minLines: 6,
+                            maxLines: null,
+                            maxLength: 3000,
+                            onChanged: (_) => setState(() => error = null),
+                            style: TextStyle(
+                              fontSize: 17,
+                              height: 1.6,
+                              color: context.ink,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '记录这一刻…',
+                              border: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.zero,
                             ),
                           ),
-                          const Positioned(
-                            right: 0,
-                            child: ColoredBox(
-                              color: Colors.black54,
-                              child: Icon(
-                                Icons.close,
-                                size: 18,
-                                color: Colors.white,
-                              ),
+                          const SizedBox(height: 12),
+                          GridView.count(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            shrinkWrap: true,
+                            primary: false,
+                            physics: const NeverScrollableScrollPhysics(),
+                            children: [
+                              for (int i = 0; i < photos.length; i++)
+                                photoTile(i),
+                              if (photos.length < 9)
+                                Material(
+                                  color: context.tint(context.muted),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    onTap: busy ? null : addImage,
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.add_photo_alternate_outlined,
+                                          color: context.muted,
+                                          size: 27,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          photos.isEmpty
+                                              ? '添加图片'
+                                              : '${photos.length}/9',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: context.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          Divider(height: 1, color: context.rule),
+                          TextField(
+                            focusNode: tagFocus,
+                            controller: title,
+                            readOnly: busy,
+                            maxLength: 24,
+                            onChanged: (_) => setState(() => error = null),
+                            textInputAction: TextInputAction.done,
+                            decoration: const InputDecoration(
+                              icon: Icon(Icons.tag, size: 22),
+                              hintText: '添加标签',
+                              counterText: '',
+                              border: InputBorder.none,
+                              filled: false,
                             ),
+                          ),
+                          Divider(height: 1, color: context.rule),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(
+                              private ? Icons.lock_outline : Icons.public,
+                              size: 22,
+                            ),
+                            title: const Text('仅自己可见'),
+                            value: private,
+                            onChanged: busy
+                                ? null
+                                : (v) => setState(() => private = v),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            secondary: const Icon(
+                              Icons.push_pin_outlined,
+                              size: 22,
+                            ),
+                            title: const Text('置顶'),
+                            value: pinned,
+                            onChanged: busy
+                                ? null
+                                : (v) => setState(() => pinned = v),
                           ),
                         ],
                       ),
                     ),
-                ],
-              ),
-              if (photos.length < 9)
-                TextButton.icon(
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text('添加图片 ${photos.length}/9'),
-                  onPressed: busy
-                      ? null
-                      : () => run(() async {
-                          final bytes = await const MethodChannel(
-                            'server_console/blog_files',
-                          ).invokeMethod<Uint8List>('pickImage');
-                          if (bytes != null) {
-                            photos.add(
-                              (await widget.api.uploadImage(bytes))
-                                  .split('/')
-                                  .last,
-                            );
-                          }
-                        }),
+                  ),
                 ),
-              TextField(
-                controller: title,
-                maxLength: 24,
-                decoration: const InputDecoration(hintText: '标签'),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('置顶'),
-                value: pinned,
-                onChanged: (v) => setState(() => pinned = v),
-              ),
-            ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('仅自己可见'),
-              value: private,
-              onChanged: (v) => setState(() => private = v),
             ),
-            if (busy) const LinearProgressIndicator(),
-            if (error != null)
-              Text(error!, style: TextStyle(color: context.colors.error)),
           ],
         ),
       ),
-      actions: [
-        if (widget.entry != null)
-          TextButton(
-            onPressed: busy ? null : () => save(delete: true),
-            child: const Text('删除'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !busy && (!moment || !changed),
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop || busy || !moment || !changed) return;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('放弃未保存的动态？'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('继续编辑'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('放弃'),
+            ),
+          ],
+        ),
+      );
+      if (discard == true && context.mounted) Navigator.pop(context);
+    },
+    child: moment
+        ? momentPage(context)
+        : AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 20,
+            ),
+            title: Text(widget.entry == null ? '添加重要事项' : '编辑重要事项'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text(_day(day)),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final value = await showDatePicker(
+                              context: context,
+                              initialDate: day,
+                              firstDate: DateTime(1),
+                              lastDate: DateTime(9999, 12, 31),
+                            );
+                            if (mounted && value != null) {
+                              setState(() => day = value);
+                            }
+                          },
+                  ),
+                  TextField(
+                    controller: title,
+                    maxLength: 100,
+                    decoration: const InputDecoration(labelText: '标题'),
+                  ),
+                  TextField(
+                    controller: note,
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: 2000,
+                    decoration: const InputDecoration(hintText: '说明（选填）'),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('仅自己可见'),
+                    value: private,
+                    onChanged: (v) => setState(() => private = v),
+                  ),
+                  if (busy) const LinearProgressIndicator(),
+                  if (error != null)
+                    Text(error!, style: TextStyle(color: context.colors.error)),
+                ],
+              ),
+            ),
+            actions: [
+              if (widget.entry != null)
+                TextButton(
+                  onPressed: busy ? null : () => save(delete: true),
+                  child: const Text('删除'),
+                ),
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : () => save(),
+                child: const Text('保存'),
+              ),
+            ],
           ),
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: busy ? null : () => save(),
-          child: const Text('保存'),
-        ),
-      ],
-    ),
   );
 }

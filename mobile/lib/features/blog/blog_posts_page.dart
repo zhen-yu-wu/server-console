@@ -13,6 +13,7 @@ import 'blog_api.dart';
 import 'blog_admin_api.dart';
 import 'blog_timeline.dart';
 import 'blog_scroll_page.dart';
+import 'blog_quick_menu.dart';
 import 'blog_reading_cache.dart';
 import 'blog_markdown_theme.dart';
 
@@ -25,6 +26,7 @@ class BlogPostsPage extends StatefulWidget {
     required this.api,
     required this.refresh,
     this.adminClient,
+    this.onWrite,
     this.readingCache,
     this.onEdit,
     this.markdownTheme = BlogMarkdownTheme.github,
@@ -32,6 +34,7 @@ class BlogPostsPage extends StatefulWidget {
 
   final BlogApi api;
   final Listenable refresh;
+  final VoidCallback? onWrite;
   final BlogAdminClient? Function()? adminClient;
   final BlogMarkdownTheme markdownTheme;
   final BlogReadingCache? readingCache;
@@ -203,7 +206,15 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
       ),
       Expanded(
         child: _tab == 0
-            ? _list()
+            ? BlogQuickMenu(
+                enabled: !_searching,
+                actions: [
+                  if (widget.onWrite case final write?)
+                    BlogShortcut('写文章', Icons.edit_outlined, write),
+                  BlogShortcut('刷新文章', Icons.refresh_rounded, _reload),
+                ],
+                child: _list(),
+              )
             : BlogTimeline(
                 moments: _tab == 1,
                 api: widget.api,
@@ -299,6 +310,7 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
                 ),
               ],
             ),
+          const SizedBox(height: 60),
         ],
       );
     },
@@ -652,33 +664,29 @@ class _ArticlePageState extends State<BlogArticlePage> {
     final theme = widget.markdownTheme;
     return Scaffold(
       backgroundColor: theme.background(context),
-      appBar: AppBar(
-        centerTitle: false,
-        title: const Text('文章'),
-        actions: [
-          IconButton(
-            tooltip: '文章目录',
-            icon: const Icon(Icons.format_list_bulleted_rounded),
-            onPressed: document == null || document.headings.isEmpty
-                ? null
-                : () => _showOutline(document),
-          ),
-          if (widget.onEdit != null)
-            IconButton(
-              tooltip: '编辑文章',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: _edit,
-            ),
-        ],
-      ),
+      appBar: AppBar(centerTitle: false, title: const Text('文章')),
       body: SafeArea(
-        child: _articleBody(
-          context,
-          article,
-          document,
-          retrying,
-          canKeepReading,
-          theme,
+        child: BlogQuickMenu(
+          enabled: document != null,
+          resetAnchor: _anchor == 0 ? null : () => setState(() => _anchor = 0),
+          actions: [
+            if (document != null && document.headings.isNotEmpty)
+              BlogShortcut(
+                '文章目录',
+                Icons.format_list_bulleted_rounded,
+                () => _showOutline(document),
+              ),
+            if (widget.onEdit != null)
+              BlogShortcut('编辑文章', Icons.edit_outlined, _edit),
+          ],
+          child: _articleBody(
+            context,
+            article,
+            document,
+            retrying,
+            canKeepReading,
+            theme,
+          ),
         ),
       ),
     );
@@ -793,7 +801,7 @@ class _ArticlePageState extends State<BlogArticlePage> {
             ),
           SliverPadding(
             key: _center,
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 88),
             sliver: SliverList.builder(
               itemCount: document.nodes.length + 1 - _anchor,
               itemBuilder: (_, i) => item(i + _anchor),

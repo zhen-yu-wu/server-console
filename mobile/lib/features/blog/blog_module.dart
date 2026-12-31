@@ -170,6 +170,12 @@ AppModule blogModule(
             key: ValueKey(address),
             api: api(address),
             adminClient: () => adminApi?.call(context, selected),
+            onWrite: adminApi == null
+                ? null
+                : () async {
+                    await openAdmin(context, write: true, site: selected);
+                    refresh.value++;
+                  },
             refresh: refresh,
             readingCache: readingCache,
             markdownTheme: selected.markdownTheme,

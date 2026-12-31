@@ -123,6 +123,31 @@ class _TestCommandRunner implements ServerCommandRunner {
   }
 }
 
+class _MomentAdmin implements BlogAdminApi {
+  Map<String, dynamic>? saved;
+  @override
+  Future<bool> restoreSession() async => true;
+  @override
+  Future<List<BlogEntry>> timeline() async => [
+    BlogEntry({
+      'kind': 'moment',
+      'id': 5,
+      'date': '2026-12-01T10:00:00+08:00',
+      'title': '原有内容',
+      'body': '原有内容',
+      'category': '随笔',
+      'private': 1,
+    }),
+  ];
+  @override
+  Future<void> saveEntry(Map<String, dynamic> data) async {
+    saved = data;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _TestBlogApi extends BlogApi {
   const _TestBlogApi(super.site);
 
@@ -376,6 +401,58 @@ void main() {
     expect(find.text('博客上线'), findsNothing);
   });
 
+  testWidgets('moments use a full page and preserve unsaved changes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final refresh = ChangeNotifier();
+    addTearDown(refresh.dispose);
+    final admin = _MomentAdmin();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlogPostsPage(
+            api: _TestBlogApi(Uri.parse('https://blog.example.test/')),
+            refresh: refresh,
+            adminClient: () => admin,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('动态'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('展开快捷菜单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('发布动态'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.widgetWithText(AppBar, '发布动态'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 750);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.enterText(find.byType(TextField).first, '今天的记录');
+    await tester.pumpAndSettle();
+    expect(find.text('发布').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('展开快捷菜单'), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发布'));
+    await tester.pumpAndSettle();
+    expect(admin.saved?['body'], '今天的记录');
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '编辑动态'), findsOneWidget);
+    expect(find.text('随笔'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(admin.saved?['private'], '1');
+    expect(admin.saved?['id'], '5');
+  });
+
   testWidgets('blog search opens, submits a date and closes', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -432,11 +509,18 @@ void main() {
       expect(find.text('开头'), findsOneWidget);
       expect(find.text('测试段落').evaluate().length, lessThan(100));
       expect(find.text('末节'), findsNothing);
+      await tester.tap(find.byTooltip('展开快捷菜单'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('文章目录'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('末节'));
       await tester.pumpAndSettle();
       expect(find.text('末节'), findsOneWidget);
+      await tester.tap(find.byTooltip('展开快捷菜单'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('回到顶部'));
+      await tester.pumpAndSettle();
+      expect(find.text('开头'), findsOneWidget);
     },
   );
 
@@ -459,6 +543,8 @@ void main() {
 
     final heading = find.text('目标小节');
     expect(heading, findsNothing);
+    await tester.tap(find.byTooltip('展开快捷菜单'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('文章目录'));
     await tester.pumpAndSettle();
     final outline = find.byType(BackdropFilter);
@@ -2087,6 +2173,8 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
       published: true,
       markdownTheme: BlogMarkdownTheme.pixyll,
     );
+    await tester.tap(find.byTooltip('展开快捷菜单'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('编辑文章'));
     await tester.pumpAndSettle();
     await tester.enterText(
