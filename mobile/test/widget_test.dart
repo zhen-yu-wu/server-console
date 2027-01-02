@@ -453,6 +453,21 @@ void main() {
     expect(admin.saved?['id'], '5');
   });
 
+  test(
+    'multiple categories and colors survive a cached article round trip',
+    () {
+      final post = BlogPost({
+        'id': 42,
+        'title': '多分类',
+        'category': '学习，博客、学习, Flutter',
+        'category_tones': ['blue', 'teal', 'rose'],
+      });
+      final restored = BlogPost(post.toJson());
+      expect(restored.categories, ['学习', '博客', 'Flutter']);
+      expect(restored.categoryTones, ['blue', 'teal', 'rose']);
+    },
+  );
+
   testWidgets('blog search opens, submits a date and closes', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));

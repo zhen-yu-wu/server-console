@@ -1089,10 +1089,12 @@ class _PostEditorState extends State<_PostEditor> {
                         TextFormField(
                           controller: _category,
                           enabled: !_busy,
-                          maxLength: 30,
+                          maxLength: 640,
+                          maxLines: 2,
+                          minLines: 1,
                           decoration: const InputDecoration(
                             labelText: '分类',
-                            hintText: '随笔',
+                            hintText: '用空格或逗号分隔分类',
                             counterText: '',
                           ),
                         ),

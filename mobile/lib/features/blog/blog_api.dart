@@ -15,6 +15,7 @@ class BlogPost {
       summary = json['summary'] as String? ?? '',
       category = json['category'] as String? ?? '',
       categoryTone = json['category_tone'] as String?,
+      categoryTones = (json['category_tones'] as List? ?? []).cast<String>(),
       html = json['html'] as String? ?? '',
       etag = json['etag'] as String?,
       readingMinutes = json['reading_minutes'] as int?,
@@ -32,6 +33,13 @@ class BlogPost {
   final String summary;
   final String category;
   final String? categoryTone;
+  final List<String> categoryTones;
+  List<String> get categories => category
+      .split(RegExp('[,，、]'))
+      .map((v) => v.trim())
+      .where((v) => v.isNotEmpty)
+      .toSet()
+      .toList();
   final String html;
   final bool isPrivate;
   final BlogMarkdownTheme? markdownTheme;
@@ -45,6 +53,7 @@ class BlogPost {
     'summary': summary,
     'category': category,
     'category_tone': categoryTone,
+    'category_tones': categoryTones,
     'html': html,
     'visibility': isPrivate ? 'private' : 'public',
     if (markdownTheme != null) 'markdown_theme': markdownTheme!.name,

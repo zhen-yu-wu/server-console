@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}About Me · {{ blog_name }}{% endblock %}
+{% block main %}
+<article class="shell archive about">
+  <header class="about-sky">
+    <div>
+      <h2>About Me <span aria-hidden="true">👋</span></h2>
+      <p>{{ total }} 篇文章 · {{ topics|length }} 个主题</p>
+      {% if web_admin_signed_in %}<a class="text-link" href="{{ url_for('site_settings', _anchor='about-me') }}">编辑介绍</a>{% endif %}
+    </div>
+    <svg viewBox="0 0 360 160" aria-hidden="true" fill="none">
+      <circle class="sky-sun" cx="265" cy="72" r="36" fill="#ffda87"/>
+      <path class="sky-moon" fill="#fff2c6" d="M259 35a30 30 0 1 0 31 42 32 32 0 0 1-31-42"/>
+      <path fill="currentColor" opacity=".8" d="M75 41h59q0-10-11-9a15 15 0 0 0-29 1q-14-4-19 8M301 67h65q-2-9-13-9a14 14 0 0 0-27-1q-20-4-25 10"/>
+      <path fill="currentColor" d="M192 17l2 6 6 2-6 2-2 6-2-6-6-2 6-2zm120 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2zM47 64l2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
+      <path fill="#94c2e0" d="M24 161Q145 60 224 99T360 75v86"/>
+      <path fill="#669cca" d="M96 161Q158 133 216 122T360 88v73"/>
+      <path fill="#3977ab" d="M177 161Q260 108 360 122v39"/>
+      <path class="flight-trail" stroke="#477cae" stroke-width="1.7" stroke-dasharray="4 5" stroke-linecap="round" d="M6 130C84 129 131 75 102 69S90 135 175 74"/>
+      <g class="paper-plane" stroke="#2f6496" stroke-width="2.2" stroke-linejoin="round">
+        <path fill="#fff" d="M151 52l81-22-29 62-18-22z"/>
+        <path fill="#abcfea" d="M177 66l55-36-47 40-7 14z"/>
+        <path fill="#699acf" d="M178 84l7-14 6 7z"/>
+      </g>
+    </svg>
+  </header>
+  <div class="prose about-intro">{{ intro }}</div>
+  {% if topics %}
+    <section>
+      <h3><span aria-hidden="true">🧭</span> 我写过的主题</h3>
+      <div class="about-topics">
+        {% for topic in topics %}
+          <a class="tag" data-tone="{{ topic.name|category_tone }}" href="{{ url_for('home', category=topic.name) }}">{{ topic.name }} <span>{{ topic.total }}</span></a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+  {% if recent %}
+    <section>
+      <header><h3><span aria-hidden="true">✍️</span> 最近写下的</h3><a href="{{ url_for('home') }}">全部 {{ total }} 篇文章</a></header>
+      {% for post in recent %}
+        <a class="about-row" href="{{ url_for('article', post_id=post.id) }}"><time>{{ post.published_at|date }}</time><span>{{ post.title }}</span></a>
+      {% endfor %}
+    </section>
+  {% endif %}
+  <section class="about-growth">
+    <header><h3><span aria-hidden="true">🌱</span> 成长记录</h3><a href="{{ url_for('timeline') }}">查看时间线</a></header>
+    {% for event in events %}
+      <a class="about-row" href="{{ url_for('timeline', kind='milestone', _anchor='milestone-' ~ event.id) }}"><time>{{ event.day|replace('-', '.') }}</time><span>{{ event.title }}</span></a>
+    {% else %}
+      <a class="text-link" href="{{ url_for('moments') }}">看看最近的动态</a>
+    {% endfor %}
+  </section>
+</article>
+{% endblock %}

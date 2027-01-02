@@ -401,16 +401,41 @@ class _PostMetadata extends StatelessWidget {
     'cyan': (Color(0xFFDFF4FF), Color(0xFF175B76)),
   };
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _categoryTag(BuildContext context, int index, String name) {
     final textStyle = Theme.of(context).textTheme.labelSmall;
-    final date = post.published.toUtc().add(const Duration(hours: 8));
-    final fallback = post.category.runes.fold(
+    final tone = index < post.categoryTones.length
+        ? post.categoryTones[index]
+        : index == 0
+        ? post.categoryTone
+        : null;
+    final fallback = name.runes.fold(
       0,
       (index, rune) => (index * 31 + rune) % _colors.length,
     );
     final (background, foreground) =
-        _colors[post.categoryTone] ?? _colors.values.elementAt(fallback);
+        _colors[tone] ?? _colors.values.elementAt(fallback);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.isDark ? context.tint(foreground) : background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Text(
+          name,
+          style: textStyle?.copyWith(
+            color: context.tone(foreground),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.labelSmall;
+    final date = post.published.toUtc().add(const Duration(hours: 8));
     final month = date.month.toString().padLeft(2, '0');
     final day = date.day.toString().padLeft(2, '0');
     return Wrap(
@@ -418,23 +443,8 @@ class _PostMetadata extends StatelessWidget {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (post.category.isNotEmpty)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.isDark ? context.tint(foreground) : background,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              child: Text(
-                post.category,
-                style: textStyle?.copyWith(
-                  color: context.tone(foreground),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
+        for (final (index, name) in post.categories.indexed)
+          _categoryTag(context, index, name),
         if (post.isPrivate)
           Icon(
             Icons.lock_outline_rounded,

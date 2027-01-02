@@ -16,7 +16,9 @@
               <h2><a href="{{ url_for('article', post_id=post.id) }}">{{ post.title }}</a></h2>
               {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
               <div class="post-meta">
-                <a class="tag" data-tone="{{ post.category|category_tone }}" href="{{ url_for('home', category=post.category, q=query or none, _anchor='articles') }}">{{ post.category }}</a>
+                {% for name in post.category|categories %}
+                  <a class="tag" data-tone="{{ name|category_tone }}" href="{{ url_for('home', category=name, q=query or none, _anchor='articles') }}">{{ name }}</a>
+                {% endfor %}
                 {% include "privacy_badge.html" %}
                 <time class="tag tag-date" datetime="{{ post.published_at|date|replace('.', '-') }}">{{ post.published_at|date }}</time>
                 {% include "reading_time.html" %}

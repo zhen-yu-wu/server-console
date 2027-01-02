@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS admin (
     password_hash TEXT NOT NULL,
     session_version TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS editor_backups (
+    token TEXT PRIMARY KEY,
+    post_id INTEGER REFERENCES posts(id),
+    revision INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    saved_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS posts (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
@@ -108,6 +115,12 @@ CREATE TABLE IF NOT EXISTS post_images (
     PRIMARY KEY (post_id, name)
 );
 CREATE INDEX IF NOT EXISTS image_posts ON post_images(name, post_id);
+CREATE TABLE IF NOT EXISTS post_categories (
+    post_id INTEGER NOT NULL REFERENCES posts(id),
+    name TEXT NOT NULL,
+    PRIMARY KEY (post_id, name)
+);
+CREATE INDEX IF NOT EXISTS category_posts ON post_categories(name, post_id);
 CREATE TABLE IF NOT EXISTS category_colors (
     id INTEGER PRIMARY KEY,
     category TEXT NOT NULL UNIQUE
@@ -216,6 +229,40 @@ def split_date_query(query):
     return query, None
 
 
+DEFAULT_ABOUT = """我在这里写文章，也记录自己是怎样学会一件事的。
+
+有些问题，第一次遇到时要翻很多资料才能解决。把走过的弯路、试过的方法和最后的答案写下来，下一次再碰到，就有迹可循。
+
+文章留给值得展开的问题，动态用来记下随手的发现。偶尔翻一翻时间线，也能看见自己从哪里出发，又走到了哪里。"""
+
+
+def category_names(text):
+    return list(dict.fromkeys(part.strip() for part in re.split(r"[,，、]", text) if part.strip())) or ["随笔"]
+
+
+def category_input(text):
+    """Quote existing names so spaces survive editing."""
+    if not text:
+        return ""
+    return "，".join('"' + name.replace('"', '""') + '"' if re.search(r'[\s"]', name) else name
+                    for name in category_names(text))
+
+
+def parse_category_input(text):
+    # Stored labels remain comma-separated. Only editor input splits on spaces.
+    parts = re.findall(r'"((?:[^",，、]|"")*)"|([^\s,，、]+)', text)
+    names = [(quoted.replace('""', '"') or plain).strip() for quoted, plain in parts]
+    return list(dict.fromkeys(name for name in names if name)) or ["随笔"]
+
+
+def index_categories(db, post_id, text):
+    # Keep the original text field usable by existing editors and API clients.
+    names = category_names(text)
+    db.execute("DELETE FROM post_categories WHERE post_id = ?", (post_id,))
+    db.executemany("INSERT INTO post_categories VALUES (?, ?)", ((post_id, name) for name in names))
+    db.executemany("INSERT OR IGNORE INTO category_colors(category) VALUES (?)", ((name,) for name in names))
+
+
 def create_app(config=None):
     app = Flask(__name__)
     app.add_template_filter(reading_minutes, "reading_minutes")
@@ -262,10 +309,12 @@ def create_app(config=None):
             db.execute("ALTER TABLE posts ADD COLUMN deleted_at INTEGER")
         if "markdown_theme" not in columns:
             db.execute("ALTER TABLE posts ADD COLUMN markdown_theme TEXT NOT NULL DEFAULT 'github' CHECK (markdown_theme IN ('github', 'vue', 'pixyll'))")
-        db.execute(
-            """INSERT OR IGNORE INTO category_colors (category)
-               SELECT category FROM posts WHERE deleted_at IS NULL GROUP BY category ORDER BY min(id)"""
-        )
+        for row in db.execute(
+            """SELECT id, category FROM posts WHERE deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM post_categories WHERE post_id = posts.id)
+               ORDER BY id"""
+        ).fetchall():
+            index_categories(db, row["id"], row["category"])
         db.execute(
             "INSERT OR IGNORE INTO settings VALUES ('session_key', ?)",
             (secrets.token_hex(32),),
@@ -288,6 +337,8 @@ def create_app(config=None):
     @app.template_filter("date")
     def format_date(timestamp):
         return datetime.fromtimestamp(timestamp, BLOG_TZ).strftime("%Y.%m.%d")
+
+    app.add_template_filter(category_names, "categories")
 
     @app.template_filter("category_tone")
     def category_tone(category):
@@ -405,9 +456,9 @@ def create_app(config=None):
         if request.path.startswith(("/admin", API_PREFIX + "/admin")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Robots-Tag"] = "noindex"
-        elif request.endpoint in ("home", "moments", "timeline", "article", "api_feed", "api_article"):
+        elif request.endpoint in ("home", "moments", "timeline", "about", "article", "api_feed", "api_article"):
             response.headers["Cache-Control"] = "no-store"
-            if request.endpoint in ("home", "moments", "timeline", "article") and current_admin():
+            if request.endpoint in ("home", "moments", "timeline", "about", "article") and current_admin():
                 response.headers["Cache-Control"] = "private, no-store"
                 response.headers["X-Robots-Tag"] = "noindex"
         return response
@@ -467,11 +518,12 @@ def create_app(config=None):
             visibility += " OR (visibility = 'private' AND private_published_at IS NOT NULL)"
         where = f"WHERE deleted_at IS NULL AND ({visibility})"
         categories = db.execute(
-            f"SELECT DISTINCT category FROM posts {where} ORDER BY category"
+            f"""SELECT DISTINCT pc.name AS category FROM posts
+                JOIN post_categories pc ON pc.post_id = posts.id {where} ORDER BY pc.name"""
         ).fetchall()
         params = ()
         if category:
-            where += " AND category = ?"
+            where += " AND id IN (SELECT post_id FROM post_categories WHERE name = ?)"
             params = (category,)
         query, publication_range = split_date_query(query)
         if publication_range:
@@ -498,6 +550,28 @@ def create_app(config=None):
             (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
         ).fetchall()
         return posts, categories, page, pages
+
+    def about_text():
+        row = get_db().execute("SELECT value FROM settings WHERE name='about_me'").fetchone()
+        return row["value"] if row else DEFAULT_ABOUT
+
+    @app.get("/about")
+    def about():
+        db = get_db()
+        published = "deleted_at IS NULL AND visibility='public' AND published_at IS NOT NULL"
+        topics = db.execute(
+            f"""SELECT pc.name, count(*) AS total FROM post_categories pc JOIN posts p ON p.id=pc.post_id
+                WHERE {published} GROUP BY pc.name ORDER BY total DESC, pc.name"""
+        ).fetchall()
+        recent = db.execute(
+            f"SELECT id,title,published_at FROM posts WHERE {published} ORDER BY published_at DESC,id DESC LIMIT 5"
+        ).fetchall()
+        events = db.execute(
+            "SELECT id,day,title FROM milestones WHERE private=0 ORDER BY day DESC,id DESC LIMIT 5"
+        ).fetchall()
+        total = db.execute(f"SELECT count(*) FROM posts WHERE {published}").fetchone()[0]
+        return render_template("about.html", intro=Markup(MARKDOWN.render(about_text())),
+                               topics=topics, recent=recent, events=events, total=total)
 
     @app.get("/")
     def home():
@@ -631,14 +705,22 @@ def create_app(config=None):
         posts = managed_posts()
         if status:
             posts = [post for post in posts if (post["published_at"] is not None) == (status == "published")]
-        return render_template("dashboard.html", posts=posts, status=status)
+        backups = get_db().execute(
+            "SELECT token, post_id, content, saved_at FROM editor_backups ORDER BY saved_at DESC"
+        ).fetchall()
+        pending = [dict(token=row["token"], post_id=row["post_id"], saved_at=row["saved_at"],
+                        title=json.loads(row["content"])["title"].strip() or "未命名文章") for row in backups]
+        return render_template("dashboard.html", posts=posts, status=status, backups=pending)
 
     @app.route("/admin/site", methods=["GET", "POST"])
     @admin_required
     def site_settings():
         if request.method == "GET":
-            return render_template("site_settings.html", values=blog_details())
+            return render_template("site_settings.html", values={**blog_details(), "about_me": about_text()})
         values = {key: request.form.get(key, "").strip() for key in ("blog_name", "blog_description")}
+        values["about_me"] = request.form.get("about_me", about_text()).strip()
+        if len(values["about_me"]) > 20000:
+            return render_template("site_settings.html", values=values, error="About Me 最多 20000 字。"), 400
         if not values["blog_name"] or len(values["blog_name"]) > 60 or len(values["blog_description"]) > 240:
             return render_template(
                 "site_settings.html", values=values, error="请填写 1～60 字的博客名称，简介最多 240 字。"
@@ -652,6 +734,41 @@ def create_app(config=None):
         flash("站点信息已保存。")
         return redirect(url_for("site_settings"), code=303)
 
+    @app.post("/admin/editor-backup")
+    @admin_required
+    def editor_backup():
+        form = request.form
+        token = form.get("backup_token", "")
+        revision = form.get("revision", type=int)
+        post_id = form.get("post_id", type=int)
+        if not SESSION_TOKEN.fullmatch(token) or revision is None or not 0 <= revision < 2**63 - 1:
+            abort(400)
+        db = get_db()
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if post_id is not None and read_post(post_id) is None:
+                abort(404)
+            current = db.execute("SELECT post_id,revision FROM editor_backups WHERE token=?", (token,)).fetchone()
+            if (current and current["post_id"] != post_id) or revision != (current["revision"] if current else 0):
+                return jsonify(error="备份已在其他窗口更改，请先复制当前内容。"), 409
+            if form.get("discard") == "1":
+                db.execute("DELETE FROM editor_backups WHERE token=?", (token,))
+                return jsonify(revision=0)
+            fields = {name: form.get(name, "") for name in
+                      ("title", "category", "summary", "body", "visibility", "markdown_theme")}
+            if (fields["visibility"] not in ("private", "public")
+                    or fields["markdown_theme"] not in MARKDOWN_THEMES
+                    or any(len(fields[k]) > n for k,n in
+                           (("title",120), ("body",100000), ("summary",240), ("category",640)))):
+                abort(400)
+            db.execute(
+                """INSERT INTO editor_backups VALUES (?,?,?,?,?)
+                   ON CONFLICT(token) DO UPDATE SET revision=excluded.revision,
+                       content=excluded.content, saved_at=excluded.saved_at""",
+                (token, post_id, revision + 1, json.dumps(fields, ensure_ascii=False), int(time.time())),
+            )
+        return jsonify(revision=revision + 1)
+
     @app.route("/admin/new", methods=["GET", "POST"])
     @app.route("/admin/posts/<int:post_id>", methods=["GET", "POST"])
     @admin_required
@@ -660,14 +777,29 @@ def create_app(config=None):
         if post_id is not None and post is None:
             abort(404, "找不到这篇文章。")
 
+        choices = [row[0] for row in get_db().execute(
+            "SELECT name FROM post_categories GROUP BY name ORDER BY count(*) DESC, name LIMIT 20"
+        )]
+        token = request.form.get("backup_token") or request.args.get("resume", "")
+        if token and not SESSION_TOKEN.fullmatch(token):
+            abort(400)
+        backup = get_db().execute(
+            "SELECT * FROM editor_backups WHERE token=? AND post_id IS ?", (token, post_id)
+        ).fetchone()
+        options = dict(post=post, choices=choices, backup_token=token or secrets.token_urlsafe(32),
+                       revision=backup["revision"] if backup else 0)
         if request.method == "GET":
-            return render_template("editor.html", post=post, values=post or {})
+            values = dict(post, category=category_input(post["category"])) if post else {}
+            if backup:
+                values.update(json.loads(backup["content"]))
+            return render_template("editor.html", values=values, recovered=bool(backup), **options)
 
         values, error = post_fields(request.form)
         action = request.form.get("action")
         if error:
-            return render_template("editor.html", post=post, values=values, error=error), 400
-        post_id = save_post(post_id, values, action)
+            return render_template("editor.html", values=values, error=error, **options), 400
+        post_id = save_post(post_id, values, action, backup_token=token,
+                            backup_revision=request.form.get("revision", type=int))
         if action == "publish":
             saved_post = read_post(post_id)
             if saved_post is None:
@@ -946,7 +1078,9 @@ def create_app(config=None):
             if not isinstance(value, str):
                 return values, "文章内容格式有误。"
             values[field] = value.strip()
-        values["category"] = values["category"] or "随笔"
+        names = parse_category_input(values["category"])
+        if len(names) > 10 or any(len(name) > 30 for name in names):
+            return values, "每篇文章最多 10 个分类，每个分类最多 30 字。"
         if "visibility" in data:
             visibility = data["visibility"]
             if visibility not in ("public", "private"):
@@ -963,19 +1097,23 @@ def create_app(config=None):
         if not values["title"]:
             return values, "请输入标题。"
         if any(len(values[field]) > limit for field, limit in
-               (("title", 120), ("category", 30), ("summary", 240), ("body", 100000))):
+               (("title", 120), ("summary", 240), ("body", 100000))):
             return values, "请检查标题、分类、摘要和正文的字数。"
         if action == "publish" and not values["body"]:
             return values, "发布前请填写正文。"
+        values["category"] = "，".join(names)
         return values, None
 
-    def save_post(post_id, values, action, request_id=None):
+    def save_post(post_id, values, action, request_id=None, backup_token=None, backup_revision=None):
         db = get_db()
         now = int(time.time())
         images = article_images(values["body"])
         fields = tuple(values[field] for field in ("title", "category", "summary", "body"))
         with db:
             db.execute("BEGIN IMMEDIATE")
+            if backup_token:
+                db.execute("DELETE FROM editor_backups WHERE token=? AND post_id IS ? AND revision=?",
+                           (backup_token, post_id, backup_revision))
             if request_id is not None:
                 prior = db.execute(
                     "SELECT post_id FROM api_creations WHERE request_id = ?", (request_id,),
@@ -1012,10 +1150,7 @@ def create_app(config=None):
                 "INSERT INTO post_images(post_id, name) SELECT ?, name FROM images WHERE name = ?",
                 ((post_id, name) for name in images),
             )
-            db.execute(
-                "INSERT OR IGNORE INTO category_colors (category) VALUES (?)",
-                (values["category"],),
-            )
+            index_categories(db, post_id, values["category"])
         return post_id
 
     def delete_post(post_id):
@@ -1029,6 +1164,8 @@ def create_app(config=None):
             if post is None:
                 abort(404)
             if post["deleted_at"] is None:
+                db.execute("DELETE FROM post_categories WHERE post_id = ?", (post_id,))
+                db.execute("DELETE FROM editor_backups WHERE post_id=?", (post_id,))
                 # Reserve the original ID and request mapping so old links or
                 # delayed retries cannot refer to a newly created article.
                 db.execute(
@@ -1117,6 +1254,11 @@ def create_app(config=None):
     def api_export(post_id):
         return export_zip(post_id)
 
+    def add_categories(item):
+        item["categories"] = category_names(item["category"])
+        item["category_tones"] = [category_tone(name) for name in item["categories"]]
+        item["category_tone"] = item["category_tones"][0]
+
     @app.get(API_PREFIX + "/posts")
     def api_feed():
         category = request.args.get("category", "")[:30]
@@ -1127,7 +1269,7 @@ def create_app(config=None):
         for row in posts:
             item = dict(row)
             item["reading_minutes"] = reading_minutes(item.pop("body"))
-            item["category_tone"] = category_tone(item["category"])
+            add_categories(item)
             items.append(item)
         details = blog_details()
         return jsonify(api="mountain-blog-v1", name=details["blog_name"],
@@ -1151,7 +1293,7 @@ def create_app(config=None):
 
     def article_payload(post):
         details = dict(post)
-        details["category_tone"] = category_tone(post["category"])
+        add_categories(details)
         details["markdown"] = details.pop("body")
         details["reading_minutes"] = reading_minutes(details["markdown"])
         details["html"] = MARKDOWN.render(details["markdown"])
@@ -1216,7 +1358,7 @@ def create_app(config=None):
         if post_id is not None and post is None:
             return jsonify(error="找不到这篇文章。"), 404
         if request.method == "GET":
-            return jsonify(dict(post))
+            return jsonify(dict(post, category_input=category_input(post["category"])))
         data = api_payload()
         if private_write:
             data["visibility"] = "private"

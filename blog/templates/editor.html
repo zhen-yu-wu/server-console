@@ -24,8 +24,11 @@
   </header>
   {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
   {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" class="form panel editor-form" data-editor data-upload-url="{{ url_for('upload_image') }}" data-preview-url="{{ url_for('preview') }}">
+  <form method="post" class="form panel editor-form" data-editor data-backup-url="{{ url_for('editor_backup') }}" data-upload-url="{{ url_for('upload_image') }}" data-preview-url="{{ url_for('preview') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="backup_token" value="{{ backup_token }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <input type="hidden" name="post_id" value="{{ post.id if post else '' }}">
     <div class="actions editor-actions">
       {% if post %}
         <a class="article-export" href="{{ url_for('export_article', post_id=post.id) }}" title="导出最近保存的 Markdown、图片和文章信息">导出 ZIP</a>
@@ -65,15 +68,34 @@
             <span class="metadata-category">{{ values['category']|default('') or '随笔' }}</span>
           </summary>
           <div class="editor-metadata-fields">
-            <label>分类
-              <input name="category" value="{{ values['category']|default('') }}" maxlength="30" placeholder="随笔">
+            <label>分类 <small>空格或逗号分隔，最多 10 个</small>
+              <input name="category" autocomplete="off" value="{{ values['category']|default('') }}" maxlength="640" placeholder="Python 学习笔记" title="分类名中含空格时，请用英文双引号包起来">
             </label>
             <label>
               <span class="summary-label">摘要 <small>选填</small><span class="summary-count"></span></span>
               <textarea name="summary" rows="2" maxlength="240" placeholder="用一两句话介绍文章，显示在文章列表中">{{ values['summary']|default('') }}</textarea>
             </label>
+            <div class="category-options" aria-label="常用分类">
+              {% for name in choices %}<button type="button" aria-pressed="false">{{ name }}</button>{% endfor %}
+            </div>
           </div>
         </details>
+      </div>
+    </div>
+    <div class="writing-tools" hidden>
+      <span role="status" data-save-state>{{ '已恢复自动备份' if recovered else '自动保存已开启' }}</span>
+      <button type="button" class="discard-backup" {% if not revision %}hidden{% endif %}>丢弃备份</button>
+      <div>
+        <button type="button" data-undo title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>
+          <svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg>
+        </button>
+        <button type="button" data-redo title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled>
+          <svg viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10a6 6 0 0 0-6 6v2"/></svg>
+        </button>
+        <button type="button" data-focus title="全屏写作" aria-label="全屏写作" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+          <span>全屏</span>
+        </button>
       </div>
     </div>
     <div class="editor-tabs" role="group" aria-label="正文视图">
@@ -120,5 +142,6 @@
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', filename='editor.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='writing.js') }}" defer></script>
   {% if post %}<script src="{{ url_for('static', filename='manage-delete.js') }}" defer></script>{% endif %}
 {% endblock %}

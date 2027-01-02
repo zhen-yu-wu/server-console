@@ -6,8 +6,27 @@ if (editor) {
   const categoryLabel = editor.querySelector(".metadata-category");
   const summaryCount = editor.querySelector(".summary-count");
 
+  const choices = editor.querySelectorAll(".category-options button");
+  const names = () => {
+    const matches = category.value.matchAll(/"((?:[^",，、]|"")*)"|([^\s,，、]+)/gu);
+    return [...new Set(Array.from(matches, m => (m[1]?.replaceAll('""', '"') ?? m[2]).trim()).filter(Boolean))];
+  };
+  const quote = name => /[\s"]/.test(name) ? '"' + name.replaceAll('"', '""') + '"' : name;
+  for (const button of choices) {
+    button.addEventListener("click", () => {
+      const current = new Set(names());
+      const name = button.textContent;
+      if (!current.delete(name)) current.add(name);
+      category.value = [...current].map(quote).join("，");
+      category.dispatchEvent(new Event("input", {bubbles:true}));
+    });
+  }
   function updateMetadata() {
-    categoryLabel.textContent = category.value.trim() || "随笔";
+    const selected = names();
+    categoryLabel.textContent = selected.join(" · ") || "随笔";
+    category.setCustomValidity(selected.length > 10 || selected.some(s => [...s].length > 30)
+      ? "最多 10 个分类，每个分类最多 30 字。" : "");
+    choices.forEach(button => button.setAttribute("aria-pressed", String(selected.includes(button.textContent))));
     summaryCount.textContent = summary.value.length + " / " + summary.maxLength;
   }
   category.addEventListener("input", updateMetadata);

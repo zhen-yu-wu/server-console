@@ -53,7 +53,9 @@
                   <div>
                     <div class="history-meta">
                       {{ '文章' if entry.kind == 'article' else '动态' }}
-                      {% if entry.category %}<span>{{ '' if entry.kind == 'article' else '#' }}{{ entry.category }}</span>{% endif %}
+                      {% if entry.kind == 'article' %}
+                        {% for name in entry.category|categories %}<span>{{ name }}</span>{% endfor %}
+                      {% elif entry.category %}<span>#{{ entry.category }}</span>{% endif %}
                       {% if entry.private %}<span>仅自己可见</span>{% endif %}
                     </div>
                     <div class="history-title">{{ entry.title }}</div>

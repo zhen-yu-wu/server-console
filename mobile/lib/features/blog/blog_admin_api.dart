@@ -438,7 +438,7 @@ class AdminBlogPost {
   factory AdminBlogPost.fromJson(Map<String, dynamic> json) => AdminBlogPost(
     id: json['id'] as int,
     title: json['title'] as String,
-    category: json['category'] as String? ?? '',
+    category: (json['category_input'] ?? json['category']) as String? ?? '',
     summary: json['summary'] as String? ?? '',
     body: json['body'] as String? ?? '',
     published: json['published_at'] != null,

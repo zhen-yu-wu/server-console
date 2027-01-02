@@ -7,6 +7,14 @@
     <a class="button" href="{{ url_for('editor') }}"><span aria-hidden="true">＋</span> 写文章</a>
   </div>
   {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+  {% if backups %}
+    <details class="backup-list">
+      <summary>继续写作 · {{ backups|length }} 份自动备份</summary>
+      {% for item in backups %}
+        <a href="{{ url_for('editor', post_id=item.post_id, resume=item.token) }}"><span>{{ item.title }}</span><time>{{ item.saved_at|date }}</time></a>
+      {% endfor %}
+    </details>
+  {% endif %}
   <nav class="admin-filters" aria-label="文章状态">
     {% for value, label in [('', '全部'), ('published', '已发布'), ('draft', '草稿')] %}
       <a class="filter{% if status == value %} active{% endif %}"
@@ -26,7 +34,9 @@
               <th scope="row">
                 <a class="manage-title" href="{{ url_for('editor', post_id=post.id) }}">{{ post.title }}</a>
                 <div class="manage-meta">
-                  <span class="tag" data-tone="{{ post.category|category_tone }}">{{ post.category }}</span>
+                  {% for name in post.category|categories %}
+                    <span class="tag" data-tone="{{ name|category_tone }}">{{ name }}</span>
+                  {% endfor %}
                   {% include "privacy_badge.html" %}
                   <time class="tag tag-date" datetime="{{ post.updated_at|date|replace('.', '-') }}">更新于 {{ post.updated_at|date }}</time>
                 </div>

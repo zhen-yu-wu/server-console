@@ -16,19 +16,19 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='timeline.css') }}">
     <script defer src="{{ url_for('static', filename='timeline.js') }}"></script>
   {% endif %}
-  {% set floating_menu = request.endpoint in ('home', 'moments', 'timeline', 'article') %}
+  {% set floating_menu = request.endpoint in ('home', 'moments', 'timeline', 'about', 'article') %}
   {% if floating_menu %}
     <link rel="stylesheet" href="{{ url_for('static', filename='floating_menu.css') }}">
     <script defer src="{{ url_for('static', filename='floating_menu.js') }}"></script>
   {% endif %}
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
-<body{% if request.endpoint in ('login', 'site_settings') %} class="admin-theme"{% elif request.endpoint in ('home', 'moments', 'timeline', 'article') %} class="reader-theme"{% endif %}>
+<body{% if request.endpoint in ('login', 'site_settings') %} class="admin-theme"{% elif request.endpoint in ('home', 'moments', 'timeline', 'about', 'article') %} class="reader-theme"{% endif %}>
   <header class="site-header{% if request.endpoint == 'article' %} reader-article-header{% endif %}">
     <div class="shell header-inner">
-      {% if request.endpoint in ('home', 'moments', 'timeline') %}
+      {% if request.endpoint in ('home', 'moments', 'timeline', 'about') %}
         <nav class="feed-nav" aria-label="博客内容">
-          {% for endpoint, label in [('home','文章'), ('moments','动态'), ('timeline','时间线')] %}
+          {% for endpoint, label in [('home','文章'), ('moments','动态'), ('timeline','时间线'), ('about','关于')] %}
             {% if request.endpoint == endpoint %}<h1 class="brand"><a aria-current="page" href="{{ url_for(endpoint) }}">{{ label }}</a></h1>
             {% else %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% endif %}
           {% endfor %}
@@ -58,7 +58,7 @@
         <script src="{{ url_for('static', filename='search.js') }}" defer></script>
       {% elif request.endpoint == 'article' %}
         <a class="reader-icon-link" href="{{ url_for('home', _anchor='articles') }}" aria-label="返回文章列表" title="返回文章列表"><span class="reader-back-icon" aria-hidden="true"></span></a>
-      {% elif request.endpoint not in ('moments','timeline') %}
+      {% elif request.endpoint not in ('moments','timeline','about') %}
         <a class="brand" href="{{ url_for('home') }}">{{ blog_name }}</a>
       {% endif %}
       <nav class="site-nav" aria-label="主导航">
